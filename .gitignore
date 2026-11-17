@@ -20,3 +20,4 @@ secrets.lisp
 
 # Demo output (cons demo)
 /out/
+*.stackdump

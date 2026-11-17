@@ -42,7 +42,8 @@
                              (:file "core-tests")
                              (:file "tscproj-tests")
                              (:file "titles-tests")
-                             (:file "build-tests"))))
+                             (:file "build-tests")
+                             (:file "golden-tests"))))
   :perform (test-op (o c)
              (uiop:symbol-call :fiveam :run!
                                (uiop:find-symbol* :camtasia-toolkit :camtasia-toolkit/tests))))
