@@ -44,3 +44,6 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
 - Camtasia 2025 round-trip findings (2026-11-17), to apply when video and audio arrive: clip
   durations must be whole frames, rounded down to fit the media; clip ids are numbered in track
   order; a source's `lastMod` is UTC.
+- `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
+  build-time timestamps blanked. An intended output change updates it with
+  `(camtasia-toolkit/tests::update-golden)`, and the golden diff is reviewed in the same commit.

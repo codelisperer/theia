@@ -34,7 +34,9 @@ bundle."
   (last-mod "" :type string)
   (time-added "" :type string))
 
-(defun d (x) (float x 1d0))
+(defun d (x)
+  "X as a double: Camtasia writes these fields as JSON reals (1920.0, not 1920)."
+  (float x 1d0))
 
 (defun base-name (file-name)
   "FILE-NAME without its last extension: Camtasia's clip 'ident'."
@@ -57,11 +59,13 @@ asks. Computed by the core."
   (core:framing-scale (core-framing framing) width height canvas-width canvas-height))
 
 (defun source-for (video shot sources)
+  "The index in SOURCES of the file SHOT's asset resolved to."
   (let ((src (ir:shot-asset-src video shot)))
     (or (position src sources :key #'source-src :test (lambda (s list) (member s list :test #'string=)))
         (error "No resolved source for ~S; the shell must resolve every shot's asset." src))))
 
 (defun transition-frames (transition fps)
+  "TRANSITION's length in whole frames; 0 for NIL, a cut."
   (if transition (tm:seconds->frames (ir:transition-seconds transition) fps) 0))
 
 (defun core-transition (transition fps)
@@ -116,6 +120,7 @@ canvas width and enough height for its lines of text at the style's size."
                 (core:anchor-y anchor (ir:canvas-height canvas) (d (second box))))))))
 
 (defun resolve-shot (video shot sources fps)
+  "SHOT as a core ResolvedShot: its sourceBin id, the source's pixel size, and frames."
   (let* ((index (source-for video shot sources))
          (source (nth index sources))
          (framing (ir:shot-framing shot)))
@@ -130,6 +135,8 @@ canvas width and enough height for its lines of text at the style's size."
                     (core-transition (ir:shot-transition-out shot) fps))))
 
 (defun resolve-overlay (overlay tag fps)
+  "OVERLAY as a core ResolvedOverlay carrying TAG, so the plan's placement can be matched back to
+it. An overlay that lasts to the scene end has frames 0 and until-end true."
   (let ((duration (ir:overlay-duration overlay)))
     (core:make-overlay tag
                        (tm:seconds->frames (ir:overlay-start overlay) fps)
@@ -191,9 +198,12 @@ IR overlays its tags index."
 ;;; ---------------------------------------------------------------------------------------------
 ;;; JSON
 
-(defun color-array (rgba) (apply #'j:arr rgba))
+(defun color-array (rgba)
+  "RGBA, a list of four 0-255 integers, as a JSON array."
+  (apply #'j:arr rgba))
 
 (defun image-source-entry (id source)
+  "The sourceBin entry for SOURCE, a still image, as Camtasia 2025 writes one."
   (let ((rect (j:arr 0 0 (source-width source) (source-height source))))
     (j:obj "id" id
            "src" (source-file-name source)
@@ -214,6 +224,7 @@ IR overlays its tags index."
            "metadata" (j:obj "timeAdded" (source-time-added source)))))
 
 (defun clip-metadata ()
+  "The metadata object every clip carries: speed not changed, no colour label."
   (j:obj "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
          "colorAttribute" (j:obj "type" "color" "value" (j:arr 0 0 0 0))))
 
@@ -261,9 +272,13 @@ stores them."
                         (t (write-char c out)))
                   (incf i))))))
 
-(defun channel (rgba index) (d (/ (nth index rgba) 255)))
+(defun channel (rgba index)
+  "Channel INDEX (0 red .. 3 alpha) of RGBA as a double from 0 to 1, as callouts store colours."
+  (d (/ (nth index rgba) 255)))
 
 (defun text-run (name end value type)
+  "One textAttributes run: attribute NAME set to VALUE (of Camtasia valueType TYPE) for UTF-16
+range 0 to END, i.e. the whole text."
   (j:obj "name" name "rangeEnd" end "rangeStart" 0 "value" value "valueType" type))
 
 (defun text-callout (placed overlay canvas)
@@ -337,6 +352,8 @@ of the title Camtasia 2025 wrote when it re-saved round-1 test T2."
            "animationTracks" (j:obj))))
 
 (defun transition-json (transition)
+  "The JSON for TRANSITION, a core PlacedTransition. Only rightMedia is a fade in, only leftMedia a
+fade out, both a transition across the cut between them."
   (let ((left (core:transition-left transition))
         (right (core:transition-right transition)))
     (j:obj "name" (core:transition-name transition)
@@ -347,10 +364,12 @@ of the title Camtasia 2025 wrote when it re-saved round-1 test T2."
                                "useAudioPreRoll" t "useVisualPreRoll" t))))
 
 (defun track-attributes ()
+  "One timeline.trackAttributes entry: an unnamed, unlocked, audible, visible track."
   (j:obj "ident" "" "audioMuted" nil "videoHidden" nil "magnetic" nil "matte" 0 "solo" nil
          "metadata" (j:obj "IsLocked" "False" "WinTrackHeight" "56")))
 
 (defun caption-attributes ()
+  "Camtasia 2025's default caption settings, as written into every new project."
   (j:obj "enabled" t "fontName" "Arial" "fontSize" 64
          "backgroundColor" (j:arr 0 0 0 191) "foregroundColor" (j:arr 255 255 255 255)
          "lang" "en" "alignment" 0 "defaultFontSize" t "opacity" 0.5d0
