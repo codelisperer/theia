@@ -31,9 +31,12 @@ for the probe, which reads headers only."
 
 (defun cvir (&rest scenes-json)
   "A cvir document string with a 1920x1080@30 canvas and SCENES-JSON (already-JSON strings)."
-  (format nil "{\"cvir\":\"0.1\",\"title\":\"T\",\"canvas\":{\"width\":1920,\"height\":1080,\"fps\":30},~
-               \"assets\":{\"a\":\"a.png\",\"b\":{\"src\":\"b.png\"}},~
-               \"scenes\":[~{~A~^,~}]}"
+  ;; One line on purpose: a ~<newline> directive breaks when git checks the file out with CRLF.
+  (format nil (concatenate 'string
+                           "{\"cvir\":\"0.1\",\"title\":\"T\","
+                           "\"canvas\":{\"width\":1920,\"height\":1080,\"fps\":30},"
+                           "\"assets\":{\"a\":\"a.png\",\"b\":{\"src\":\"b.png\"}},"
+                           "\"scenes\":[~{~A~^,~}]}")
           scenes-json))
 
 (defun signals-at (thunk type path)
