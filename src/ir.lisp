@@ -6,7 +6,7 @@
 ;;;;
 ;;;; - CVIR-ERROR       the document is wrong (missing key, wrong type, unknown key, bad value).
 ;;;; - CVIR-UNSUPPORTED the document is valid cvir 0.1, but uses a feature this compiler does not
-;;;;                    handle yet (narration, overlays, transitions, ...). Silently dropping it
+;;;;                    handle yet (narration, music, image overlays, ...). Silently dropping it
 ;;;;                    would produce a video that quietly differs from what was asked for.
 ;;;;
 ;;;; Both carry the JSON path of the offending value, e.g. scenes[1].shots[0].duration.
@@ -123,19 +123,52 @@ is used only by :CUSTOM. X and Y are pixels from canvas centre, +Y up (Camtasia'
   (x 0 :type real)
   (y 0 :type real))
 
+(defstruct transition
+  "A Camtasia transition. NAME is Camtasia's internal name (one of *TRANSITION-NAMES*); SECONDS
+is its length. A cut is represented by NIL, not by a transition."
+  (name "" :type string)
+  (seconds 1 :type real))
+
 (defstruct shot
-  "One base-layer visual. ASSET is an asset key or an inline path; DURATION is seconds."
+  "One base-layer visual. ASSET is an asset key or an inline path; DURATION is seconds.
+TRANSITION-IN and TRANSITION-OUT are one-sided transitions at the shot's start and end, or NIL."
   (asset "" :type string)
   (duration 0 :type real)
-  (framing (make-framing) :type framing))
+  (framing (make-framing) :type framing)
+  (transition-in nil :type (or null transition))
+  (transition-out nil :type (or null transition)))
+
+(defstruct text-style
+  "How text looks. Every slot is NIL until a style (or the style it extends) sets it;
+RESOLVE-STYLE fills the gaps with *DEFAULT-TEXT-STYLE*. COLOR and OUTLINE-COLOR are RGBA lists;
+WEIGHT is 400 or 700; ALIGN is \"left\", \"center\" or \"right\"; BOX is (width height) in pixels."
+  (font nil) (size nil) (color nil) (weight nil) (outline-color nil) (outline-width nil)
+  (align nil) (box nil))
+
+(defstruct overlay
+  "A text overlay. START is seconds after its scene starts. DURATION is seconds, or :SCENE-END
+to last until the scene ends. POSITION is a named anchor keyword or a (X . Y) pair of pixels from
+canvas centre, +Y up. FADE-IN and FADE-OUT are seconds, 0 for none. PATH is where it sits in the
+document, for error messages about it that can only be found after layout."
+  (text "" :type string)
+  (style (make-text-style) :type text-style)
+  (position :center)
+  (start 0 :type real)
+  (duration :scene-end)
+  (fade-in 0 :type real)
+  (fade-out 0 :type real)
+  (path "" :type string))
 
 (defstruct scene
   "An ordered run of shots. DURATION, when given, is the scene's minimum length; GAP is empty
-time after it."
+time after it. TRANSITION is used between consecutive shots that do not set their own (NIL for
+a cut). OVERLAYS are drawn above the shots."
   (id nil :type (or null string))
   (shots '() :type list)
   (gap 0 :type real)
-  (duration nil :type (or null real)))
+  (duration nil :type (or null real))
+  (transition nil :type (or null transition))
+  (overlays '() :type list))
 
 (defstruct video
   "A whole cvir document."
@@ -144,6 +177,7 @@ time after it."
   (asset-root nil :type (or null string))
   (canvas (make-canvas) :type canvas)
   (assets '() :type list)
+  (styles '() :type list)
   (scenes '() :type list))
 
 (defun shot-asset-src (video shot)
@@ -174,12 +208,68 @@ ASSET itself, taken as an inline path."
 (defparameter *scene-keys*
   '("id" "narration" "lead_in" "pad" "gap" "duration" "transition" "shots" "overlays" "marker"
     "note"))
-(defparameter *scene-supported* '("id" "gap" "duration" "shots" "note"))
+(defparameter *scene-supported* '("id" "gap" "duration" "transition" "shots" "overlays" "note"))
 
 (defparameter *shot-keys*
   '("id" "asset" "in" "duration" "weight" "speed" "framing" "motion" "transition_in"
     "transition_out" "audio" "gain_db" "effects" "hotspot" "note"))
-(defparameter *shot-supported* '("id" "asset" "in" "duration" "framing" "note"))
+(defparameter *shot-supported*
+  '("id" "asset" "in" "duration" "framing" "transition_in" "transition_out" "note"))
+
+(defparameter *overlay-keys*
+  '("kind" "text" "style" "asset" "library" "fields" "shape" "from" "to" "color" "thickness"
+    "rect" "position" "framing" "start" "duration" "behavior" "fade_in" "fade_out" "effects"
+    "hotspot" "note"))
+(defparameter *overlay-supported*
+  '("kind" "text" "style" "position" "start" "duration" "fade_in" "fade_out" "note"))
+
+(defparameter *style-keys*
+  '("extends" "font" "weight" "size" "color" "outline" "fill" "shadow" "align" "box" "highlight"
+    "behavior"))
+(defparameter *style-supported*
+  '("extends" "font" "weight" "size" "color" "outline" "align" "box"))
+
+(defparameter *anchors*
+  '(("center" . :center) ("upper-third" . :upper-third) ("lower-third" . :lower-third)
+    ("top" . :top) ("bottom" . :bottom) ("left" . :left) ("right" . :right)
+    ("top-left" . :top-left) ("top-right" . :top-right) ("bottom-left" . :bottom-left)
+    ("bottom-right" . :bottom-right)))
+
+(defparameter *default-text-style*
+  (make-text-style :font "Arial" :size 64 :color '(255 255 255 255) :weight 400
+                   :outline-color '(0 0 0 255) :outline-width 0 :align "center" :box nil)
+  "What text looks like when no style says otherwise.")
+
+(defparameter *transition-names*
+  '("Accordion" "ActionWipe" "AngledLineWipe" "AngledSliders" "AnimatedMosaic" "ArrowSlice"
+    "Arrows" "ArrowsSolid" "BarWipe" "BarnDoor" "Bars" "Blinds" "Blob" "Blob2" "BlurOffset"
+    "BlurSlide" "BlurSpin" "BlurStretch" "BlurStretch2" "BlurZoom" "Bounce" "BoxIris" "Bubbles"
+    "Bubbles2" "Burn" "BurnThroughFade" "BurstingHeart" "CardFlip" "CardFlipSwap" "CardSlide"
+    "CardSwap" "CascadingSquares" "CellZoom" "CenterSlice" "CheckerBoard" "Chevrons"
+    "CircleBloom" "CircleCrop" "CircleOffset" "CircleReveal" "CircleSlice2" "CircleStretch"
+    "Circles" "ColorBurn" "ColorDistance" "ColorSpinDoor" "ColorWipe" "ConcentricRings"
+    "CrossZoom" "Cube" "CubeRotate" "DiagonalMove" "DiagonalSlice" "DialWipe" "Diamonds"
+    "Digital" "Dissolve" "DistortedFall" "Doorway" "Drawbridge" "Drop" "Drops"
+    "ExpandingSquares" "Fade" "FadeThroughBlack" "Fall" "FallingHearts" "Fan" "Flare" "Flare2"
+    "Flashback" "Flip" "Fold" "FoldShut" "FourColorIris" "FourColorWipe" "FourSquares"
+    "GeometricSlice1" "Glitch" "Glitch2" "Glitch3" "Glow" "GradientDoor" "GradientWipe"
+    "GridFlip" "GrowingSquares" "HeartFlips" "HeartOffset" "HeartPops" "HexMagnify"
+    "HexSpinCascade" "Hexagonalize" "Hexagons" "HitchPush" "ImplodingHexagons"
+    "ImplodingSquares" "Inset" "Interference" "InvertedPageCurl" "InwardSlice" "Iris"
+    "JaggedWipe" "LikesNLoves" "LineWipe" "LinearBlur" "LuminanceFadeIn" "LuminanceFadeOut"
+    "Morph" "MultiplyBlend" "Noise" "OpacitySquares" "PageRoll" "PageTurn" "PaintArcs"
+    "PaintDrip" "PaintStrokes" "PaintSwipe" "PerlinBlobs" "Pixelate" "Portal" "PrismWipe"
+    "PurpleTriangles" "Push" "Puzzle" "QuarterSplit" "RadialBlur" "RadialWipe" "RandomBars"
+    "RandomDissolve" "RandomSquares" "RhombusDots" "Ripple" "RollingSquares" "RoundedSquares"
+    "Shatter" "ShiftingHearts" "Shockwave" "ShuffleSlice" "ShutterSnap" "Shutters" "SimpleZoom"
+    "SlamShut" "SlantShutters" "SlideLeft" "SlideRight" "SlidingBars" "SlidingTriangles"
+    "Smileys" "SmoothSlide" "SnapShot" "SphericalSpin" "Spin" "SpinFlip" "SpinView" "SpinView2"
+    "SpinningBlinds" "SpinningColorWipe" "Spiral" "SquareDrops" "SquarePops" "SquaresRotateAway"
+    "Static" "Stretch" "Strips" "Swap" "Swing" "SwirlSpin" "Tile" "Transmission" "Unfold"
+    "Vortex" "WalkingWipe" "Waves" "Waves2" "Wheel" "ZigZag" "ZoomBlur" "ZoomFade" "ZoomIn")
+  "Camtasia 2025's internal transition names: the file names of the 179 thumbnails in
+%LOCALAPPDATA%/TechSmith/Camtasia Studio/25.0/Features/Transitions/Thumbnails. A name
+outside this list is a typo, and Camtasia would not know it.")
 
 (defparameter *framing-keys* '("scale" "x" "y" "rotation" "crop"))
 (defparameter *framing-supported* '("scale" "x" "y"))
@@ -263,6 +353,171 @@ ASSET itself, taken as an inline path."
                          :y (field value "y" path :type :number :default 0))))
         (t (fail path "expected a framing name or object, got ~A" (describe-json value)))))
 
+(defun frames-at-least-one (seconds path fps)
+  (when (< (tm:seconds->frames seconds fps) 1)
+    (fail path "~A s is shorter than one frame at ~D fps" seconds fps))
+  seconds)
+
+(defun parse-transition (value path fps &key between)
+  "A cvir transition as a TRANSITION, or NIL for a cut. \"fade\" is a fade from or to black at a
+shot's edge (Camtasia's Fade), and a dip through black when BETWEEN two shots (FadeThroughBlack)."
+  (flet ((make (name seconds at)
+           (positive-number seconds at)
+           (frames-at-least-one seconds at fps)
+           (make-transition :name name :seconds seconds)))
+    (cond ((null value) nil)
+          ((equal value "cut") nil)
+          ((equal value "fade") (make (if between "FadeThroughBlack" "Fade") 1 path))
+          ((stringp value) (fail path "expected \"cut\", \"fade\" or an object, got ~S" value))
+          ((hash-table-p value)
+           (cond ((nth-value 1 (gethash "dissolve" value))
+                  (check-keys value path :allowed '("dissolve") :supported '("dissolve"))
+                  (make "Dissolve" (gethash "dissolve" value) (sub path "dissolve")))
+                 (t
+                  (check-keys value path :allowed '("type" "duration" "params")
+                                         :supported '("type" "duration"))
+                  (let ((name (field value "type" path :type :string :required t)))
+                    (unless (member name *transition-names* :test #'string=)
+                      (fail (sub path "type") "~S is not a Camtasia 2025 transition name" name))
+                    (make name (field value "duration" path :type :number :default 1)
+                          (sub path "duration"))))))
+          (t (fail path "expected a transition, got ~A" (describe-json value))))))
+
+(defun parse-weight (value path)
+  (let ((weight (cdr (assoc value '(("regular" . 400) ("normal" . 400) ("bold" . 700))
+                            :test #'string-equal))))
+    (or weight (fail path "expected regular or bold, got ~S" value))))
+
+(defun parse-style (object path)
+  "One textStyle object as a TEXT-STYLE whose unset slots are NIL. The \"extends\" name is
+returned as the second value."
+  (check-shape object :object path)
+  (check-keys object path :allowed *style-keys* :supported *style-supported*)
+  (let ((outline (field object "outline" path :type :object))
+        (box (field object "box" path :type :array))
+        (align (field object "align" path :type :string)))
+    (when outline
+      (check-keys outline (sub path "outline") :allowed '("color" "width")
+                                               :supported '("color" "width")))
+    (when (and align (not (member align '("left" "center" "right") :test #'string=)))
+      (fail (sub path "align") "expected left, center or right, got ~S" align))
+    (when box
+      (unless (and (= (length box) 2) (every (lambda (n) (and (realp n) (plusp n))) box))
+        (fail (sub path "box") "expected [width, height] in pixels, both positive")))
+    (values
+     (make-text-style
+      :font (let ((font (field object "font" path :type :string)))
+              (when (equal font "") (fail (sub path "font") "must not be empty"))
+              font)
+      :size (let ((size (field object "size" path :type :number)))
+              (and size (positive-number size (sub path "size"))))
+      :color (let ((c (gethash "color" object))) (and c (parse-color c (sub path "color"))))
+      :weight (let ((w (field object "weight" path :type :string)))
+                (and w (parse-weight w (sub path "weight"))))
+      :outline-color (let ((c (and outline (gethash "color" outline))))
+                       (and c (parse-color c (sub (sub path "outline") "color"))))
+      :outline-width (let ((w (and outline (field outline "width" (sub path "outline")
+                                                  :type :number))))
+                       (and w (non-negative-number w (sub (sub path "outline") "width"))))
+      :align align
+      :box (and box (coerce box 'list)))
+     (field object "extends" path :type :string))))
+
+(defun merge-styles (over under)
+  "OVER with each unset slot taken from UNDER."
+  (make-text-style
+   :font (or (text-style-font over) (text-style-font under))
+   :size (or (text-style-size over) (text-style-size under))
+   :color (or (text-style-color over) (text-style-color under))
+   :weight (or (text-style-weight over) (text-style-weight under))
+   :outline-color (or (text-style-outline-color over) (text-style-outline-color under))
+   :outline-width (or (text-style-outline-width over) (text-style-outline-width under))
+   :align (or (text-style-align over) (text-style-align under))
+   :box (or (text-style-box over) (text-style-box under))))
+
+(defun parse-styles (object path)
+  "The top-level styles object as an alist of (name . TEXT-STYLE), each with \"extends\"
+followed and the defaults filled in."
+  (if (null object)
+      '()
+      (let ((raw (make-hash-table :test 'equal))
+            (names (sort (loop :for k :being :the :hash-keys :of object :collect k) #'string<)))
+        (dolist (name names)
+          (multiple-value-bind (style extends) (parse-style (gethash name object) (sub path name))
+            (setf (gethash name raw) (cons style extends))))
+        (labels ((resolve (name chain)
+                   (when (member name chain :test #'string=)
+                     (fail (sub (sub path name) "extends")
+                           "styles extend each other in a loop: ~{~A~^ -> ~}"
+                           (reverse (cons name chain))))
+                   (destructuring-bind (style . extends) (gethash name raw)
+                     (if extends
+                         (if (nth-value 1 (gethash extends raw))
+                             (merge-styles style (resolve extends (cons name chain)))
+                             (fail (sub (sub path name) "extends") "no style named ~S" extends))
+                         (merge-styles style *default-text-style*)))))
+          (loop :for name :in names :collect (cons name (resolve name '())))))))
+
+(defun parse-position (value path)
+  (cond ((null value) :center)
+        ((stringp value)
+         (or (cdr (assoc value *anchors* :test #'string=))
+             (fail path "expected one of ~{~A~^, ~} or {x, y}; got ~S" (mapcar #'car *anchors*)
+                   value)))
+        ((hash-table-p value)
+         (check-keys value path :allowed '("x" "y" "units") :supported '("x" "y" "units"))
+         (let ((units (field value "units" path :type :string :default "px-from-center")))
+           (cond ((string= units "fraction") (unsupported (sub path "units") "fraction units"))
+                 ((string/= units "px-from-center")
+                  (fail (sub path "units") "expected px-from-center or fraction, got ~S" units))))
+         (cons (field value "x" path :type :number :default 0)
+               (field value "y" path :type :number :default 0)))
+        (t (fail path "expected a position, got ~A" (describe-json value)))))
+
+(defun parse-overlay-duration (duration path fps)
+  (cond ((null duration) :scene-end)
+        ((realp duration)
+         (positive-number duration path)
+         (frames-at-least-one duration path fps))
+        ((and (hash-table-p duration)
+              (equal (gethash "until" duration) "scene_end")
+              (= 1 (hash-table-count duration)))
+         :scene-end)
+        (t (unsupported path "~A; give the seconds or {\"until\": \"scene_end\"}"
+                        (describe-json duration)))))
+
+(defun parse-overlay (object path styles fps)
+  (check-shape object :object path)
+  (let ((kind (field object "kind" path :type :string :required t)))
+    (unless (member kind '("text" "image" "video" "pip" "arrow" "shape" "blur" "library")
+                    :test #'string=)
+      (fail (sub path "kind") "unknown overlay kind ~S" kind))
+    (unless (string= kind "text") (unsupported (sub path "kind") "~A overlays" kind)))
+  (check-keys object path :allowed *overlay-keys* :supported *overlay-supported*)
+  (let ((text (field object "text" path :required t))
+        (style-name (field object "style" path :type :string))
+        (start (field object "start" path :default 0)))
+    (cond ((json-array-p text) (unsupported (sub path "text") "text runs with their own styles"))
+          ((not (stringp text)) (fail (sub path "text") "expected a string, got ~A"
+                                      (describe-json text)))
+          ((string= text "") (fail (sub path "text") "must not be empty")))
+    (when (hash-table-p start) (unsupported (sub path "start") "word anchors and absolute times"))
+    (non-negative-number start (sub path "start"))
+    (make-overlay
+     :text text
+     :style (if style-name
+                (or (cdr (assoc style-name styles :test #'string=))
+                    (fail (sub path "style") "no style named ~S" style-name))
+                *default-text-style*)
+     :position (parse-position (gethash "position" object) (sub path "position"))
+     :start start
+     :duration (parse-overlay-duration (gethash "duration" object) (sub path "duration") fps)
+     :fade-in (non-negative-number (field object "fade_in" path :type :number :default 0)
+                                   (sub path "fade_in"))
+     :fade-out (non-negative-number (field object "fade_out" path :type :number :default 0)
+                                    (sub path "fade_out"))
+     :path path)))
+
 (defun parse-shot (object path fps)
   (check-shape object :object path)
   (check-keys object path :allowed *shot-keys* :supported *shot-supported*)
@@ -275,12 +530,15 @@ ASSET itself, taken as an inline path."
             ((or (stringp duration) (hash-table-p duration))
              (unsupported (sub path "duration") "~A; give the seconds" (describe-json duration)))
             (t (positive-number duration (sub path "duration"))))
-      (when (< (tm:seconds->frames duration fps) 1)
-        (fail (sub path "duration") "~A s is shorter than one frame at ~D fps" duration fps))
+      (frames-at-least-one duration (sub path "duration") fps)
       (make-shot :asset asset :duration duration
-                 :framing (parse-framing (gethash "framing" object) (sub path "framing"))))))
+                 :framing (parse-framing (gethash "framing" object) (sub path "framing"))
+                 :transition-in (parse-transition (gethash "transition_in" object)
+                                                  (sub path "transition_in") fps)
+                 :transition-out (parse-transition (gethash "transition_out" object)
+                                                   (sub path "transition_out") fps)))))
 
-(defun parse-scene (object path fps)
+(defun parse-scene (object path fps styles)
   (check-shape object :object path)
   (check-keys object path :allowed *scene-keys* :supported *scene-supported*)
   (let* ((shots-json (field object "shots" path :type :array :default #()))
@@ -291,8 +549,15 @@ ASSET itself, taken as an inline path."
                      (and d (positive-number d (sub path "duration")))))
          (gap (non-negative-number (field object "gap" path :type :number :default 0)
                                    (sub path "gap")))
+         (overlays (loop :for overlay :across (field object "overlays" path :type :array
+                                                                         :default #())
+                         :for i :from 0
+                         :collect (parse-overlay overlay (idx (sub path "overlays") i) styles fps)))
          (scene (make-scene :id (field object "id" path :type :string)
-                            :shots shots :gap gap :duration duration)))
+                            :shots shots :gap gap :duration duration
+                            :transition (parse-transition (gethash "transition" object)
+                                                          (sub path "transition") fps :between t)
+                            :overlays overlays)))
     (when (and (null shots) (null duration))
       (fail path "a scene needs shots or a duration"))
     (when (and duration
@@ -314,11 +579,11 @@ ASSET itself, taken as an inline path."
          (assets (parse-assets (field document "assets" "" :type :object
                                                          :default (make-hash-table :test 'equal))
                                "assets"))
+         (styles (parse-styles (field document "styles" "" :type :object) "styles"))
          (scenes-json (field document "scenes" "" :type :array :required t))
          (scenes (loop :for scene :across scenes-json
                        :for i :from 0
-                       :collect (parse-scene scene (idx "scenes" i) (canvas-fps canvas)))))
-    (field document "styles" "" :type :object)
+                       :collect (parse-scene scene (idx "scenes" i) (canvas-fps canvas) styles))))
     (when (null scenes) (fail "scenes" "needs at least one scene"))
     (let ((seen '()))
       (loop :for scene :in scenes :for i :from 0
@@ -330,7 +595,7 @@ ASSET itself, taken as an inline path."
     (make-video :title (field document "title" "" :type :string :required t)
                 :description (field document "description" "" :type :string :default "")
                 :asset-root (field document "asset_root" "" :type :string)
-                :canvas canvas :assets assets :scenes scenes)))
+                :canvas canvas :assets assets :styles styles :scenes scenes)))
 
 (defun parse-cvir (input)
   "Parse and validate cvir JSON from INPUT (a string or a character stream)."

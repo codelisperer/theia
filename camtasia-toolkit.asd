@@ -41,6 +41,7 @@
                              (:file "probe-tests")
                              (:file "core-tests")
                              (:file "tscproj-tests")
+                             (:file "titles-tests")
                              (:file "build-tests"))))
   :perform (test-op (o c)
              (uiop:symbol-call :fiveam :run!

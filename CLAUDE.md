@@ -34,9 +34,13 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
 - Only Bob opens generated projects in Camtasia. Agents do not launch Camtasia or Audiate.
 - The placement arithmetic is in the typed Coalton core, `src/core.lisp` (slice 2): the shell
   resolves the IR (seconds to whole frames, assets to sourceBin ids and pixel sizes), calls
-  `core:layout`, and writes JSON from the placed clips. New arithmetic about the timeline goes
+  `core:plan`, and writes JSON from the placed clips, overlays and transitions. New arithmetic about the timeline goes
   in the core; reading files, probing and JSON stay in CL. Every list the shell passes into
   the core is wrapped in `boundary:check-elements`.
+- Callouts copy the key set and order of the title Camtasia 2025 wrote when it re-saved test T2
+  (round 1). The transition names in `ir.lisp` are only names, listed from the thumbnails of
+  Camtasia 2025 (25.0); nothing of TechSmith's is copied, and nothing at build or test time
+  needs Camtasia installed.
 - Camtasia 2025 round-trip findings (2026-11-17), to apply when video and audio arrive: clip
   durations must be whole frames, rounded down to fit the media; clip ids are numbered in track
   order; a source's `lastMod` is UTC.
