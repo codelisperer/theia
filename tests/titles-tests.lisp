@@ -62,6 +62,10 @@
   (is (parse-error-at (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":2,\"transition_out\":\"wipe\"}]}")
                       'ir:cvir-error "scenes[0].shots[0].transition_out"))
   (is (= 179 (length ir:*transition-names*)))
+  (is (= 179 (length (remove-duplicates ir:*transition-names* :test #'string=))) "no duplicates")
+  (dolist (name '("Fade" "FadeThroughBlack" "Dissolve"))
+    (is (member name ir:*transition-names* :test #'string=)
+        "~A is written by the compiler itself, so it must be a known name" name))
   (let ((shot (first (ir:scene-shots (first (ir:video-scenes
                                              (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":2,\"transition_in\":\"fade\",\"transition_out\":{\"type\":\"Glow\",\"duration\":0.5}}]}"))))))))
     (is (string= "Fade" (ir:transition-name (ir:shot-transition-in shot))))
@@ -111,6 +115,15 @@
     (is (string= "(255,128,0,255)" (gethash "value" (find "fgColor" runs :key (lambda (r) (gethash "name" r)) :test #'string=))))
     (is (= 700 (gethash "value" (find "fontWeight" runs :key (lambda (r) (gethash "name" r)) :test #'string=))))
     (is (= 340 (gethash "height" def)) "100 px x (1.4 x 2 lines + 0.6)")))
+
+(test every-kind-of-line-break-counts-once
+  ;; LF, CR and CRLF each start one new line, both in the stored text and in the box height.
+  (let ((cr (string #\Return)) (lf (string #\Newline)))
+    (dolist (text (list (concatenate 'string "a" lf "b" lf "c")
+                        (concatenate 'string "a" cr "b" cr "c")
+                        (concatenate 'string "a" cr lf "b" cr lf "c")))
+      (is (string= (concatenate 'string "a" cr "b" cr "c") (tsc::callout-text text)))
+      (is (= 3 (tsc::line-count text))))))
 
 (test text-ranges-count-utf-16-units
   (is (= 3 (tsc::utf-16-length (coerce (list #\a (code-char #x1F600)) 'string))))

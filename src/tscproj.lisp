@@ -76,23 +76,25 @@ transitions; this checks that they fit, because only the shell knows where in th
 they came from."
   (loop :for (shot next) :on (ir:scene-shots scene)
         :for j :from 0
-        :for path := (ir::idx (ir::sub scene-path "shots") j)
+        :for path := (ir:path-index (ir:path-key scene-path "shots") j)
         :for frames := (tm:seconds->frames (ir:shot-duration shot) fps)
         :do (when (> (+ (transition-frames (ir:shot-transition-in shot) fps)
                         (transition-frames (ir:shot-transition-out shot) fps))
                      frames)
-              (ir::fail path "its transitions in and out are longer than the shot"))
+              (ir:fail path "its transitions in and out are longer than the shot"))
             (when (and next
                        (ir:scene-transition scene)
                        (null (ir:shot-transition-out shot))
                        (null (ir:shot-transition-in next))
                        (> (transition-frames (ir:scene-transition scene) fps)
                           (min frames (tm:seconds->frames (ir:shot-duration next) fps))))
-              (ir::fail (ir::sub scene-path "transition")
+              (ir:fail (ir:path-key scene-path "transition")
                         "the transition is longer than shot ~D or shot ~D next to it" j (1+ j)))))
 
 (defun line-count (text)
-  (1+ (count #\Newline (remove #\Return text))))
+  "How many lines TEXT shows as a callout. Counted on CALLOUT-TEXT's output, so LF, CR and CRLF
+breaks each count once, exactly as they are written into the callout."
+  (1+ (count #\Return (callout-text text))))
 
 (defun overlay-box (overlay canvas)
   "OVERLAY's callout box as (width height) in pixels: its style's box, or five sixths of the
@@ -142,7 +144,7 @@ order; an overlay's index in it is the tag the core hands back."
   (let ((fps (ir:canvas-fps (ir:video-canvas video))))
     (loop :for scene :in (ir:video-scenes video)
           :for i :from 0
-          :do (check-shot-transitions scene (ir::idx "scenes" i) fps)
+          :do (check-shot-transitions scene (ir:path-index "scenes" i) fps)
           :collect (core:make-scene
                     (boundary:check-elements
                      (loop :for shot :in (ir:scene-shots scene)
@@ -162,11 +164,11 @@ longer than it lasts."
   (let ((frames (floor (core:overlay-duration placed) (tm:ticks-per-frame fps)))
         (path (ir:overlay-path overlay)))
     (when (<= frames 0)
-      (ir::fail (ir::sub path "start") "the overlay starts at or after the end of its scene"))
+      (ir:fail (ir:path-key path "start") "the overlay starts at or after the end of its scene"))
     (when (> (+ (tm:seconds->frames (ir:overlay-fade-in overlay) fps)
                 (tm:seconds->frames (ir:overlay-fade-out overlay) fps))
              frames)
-      (ir::fail path "its fades in and out are longer than the overlay"))))
+      (ir:fail path "its fades in and out are longer than the overlay"))))
 
 (defun plan-video (video sources first-id)
   "The core's plan for VIDEO, after the checks that need it. Returns the plan and the vector of
