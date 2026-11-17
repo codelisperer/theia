@@ -10,6 +10,7 @@
   :system "camtasia-toolkit"
   :dynamic-space-size 4096
   :env (".env")
+  :params ((out "out" :doc "folder the demo project is written to"))
   :default (build)
   :targets
   ((build :doc "compile camtasia-toolkit"
@@ -18,6 +19,8 @@
           :test "camtasia-toolkit/tests")
    (repl  :doc "interactive SBCL REPL (the tree is on the ASDF path)"
           :interactive t)
+   (demo  :doc "build the generated demo project into OUT (to open in Camtasia 2025)"
+          :load "camtasia-toolkit" :call ("camtasia-toolkit:demo" :out out))
    (run   :doc "run camtasia-toolkit"
           :load "camtasia-toolkit" :call ("camtasia-toolkit:main"))
    ;; save-lisp-and-die dumps the image and EXITS, so it cannot run in cons's warm
