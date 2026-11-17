@@ -34,9 +34,11 @@ folder, or that folder itself."
         (uiop:merge-pathnames* (path:directory-pathname (ir:video-asset-root video)) ir-dir)
         ir-dir)))
 
-(defun stamp (universal-time &key fraction)
-  "Camtasia's compact timestamp, local time: 20250412T145533[.000000]."
-  (multiple-value-bind (s m h day mon year) (decode-universal-time universal-time)
+(defun stamp (universal-time &key fraction utc)
+  "Camtasia's compact timestamp: 20250412T145533[.000000]. Local time unless UTC is true;
+a source's lastMod is UTC, as Camtasia 2025 rewrites it on save (round 1, 2026-11-17)."
+  (multiple-value-bind (s m h day mon year)
+      (if utc (decode-universal-time universal-time 0) (decode-universal-time universal-time))
     (format nil "~4,'0D~2,'0D~2,'0DT~2,'0D~2,'0D~2,'0D~:[~;.000000~]"
             year mon day h m s fraction)))
 
@@ -93,7 +95,7 @@ still images. Returns the sources and, as a second value, a list of (SOURCE . PA
                                                            (mapcar (lambda (c) (tsc:source-file-name (cdr c)))
                                                                    by-truename))
                                                :width w :height h
-                                               :last-mod (stamp (file-write-date truename))
+                                               :last-mod (stamp (file-write-date truename) :utc t)
                                                :time-added (stamp now :fraction t))))
                                   (push (cons key source) by-truename)
                                   (push (cons source truename) copies)))))))
