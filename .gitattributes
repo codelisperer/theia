@@ -1,0 +1,2 @@
+# Hooks must keep LF line endings in every checkout, or a Linux sh cannot run them.
+.githooks/* text eol=lf
