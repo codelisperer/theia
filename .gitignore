@@ -17,3 +17,6 @@ bin/
 .env.*
 !.env.example
 secrets.lisp
+
+# Demo output (cons demo)
+/out/
