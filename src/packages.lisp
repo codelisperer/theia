@@ -5,6 +5,7 @@
 ;;;; The pipeline, one package per stage:
 ;;;;   ir       cvir JSON -> validated IR structs (signals CVIR-ERROR)
 ;;;;   time     seconds -> Camtasia ticks, frame-snapped
+;;;;   core     the typed Coalton core: resolved scenes -> placed clips (ids, ticks, scale)
 ;;;;   probe    image dimensions read from file headers
 ;;;;   json     ordered JSON objects for jzon (key order matches Camtasia's own files)
 ;;;;   tscproj  pure compiler: validated IR + probed sources -> .tscproj JSON tree
@@ -22,6 +23,19 @@
   (:documentation "Camtasia's timeline unit: 705,600,000 ticks per second, snapped to frames.")
   (:export #:+edit-rate+ #:supported-fps-p #:ticks-per-frame #:seconds->frames
            #:frames->ticks #:seconds->ticks))
+
+(cl:defpackage #:camtasia-toolkit/core
+  (:use #:coalton #:coalton-prelude)
+  (:local-nicknames (#:lst #:coalton-library/list))
+  (:documentation "The typed core, in Coalton and free of IO: resolved scenes (whole frames,
+sourceBin ids, probed pixel sizes) in, clips placed on the timeline out. The CL shell builds
+and reads its values only through the MAKE-* functions and the accessors exported here.")
+  (:export #:framing-from #:framing-scale
+           #:make-canvas #:ticks-per-frame
+           #:make-shot #:make-scene #:resolvedshot #:resolvedscene
+           #:layout
+           #:clip-id #:clip-source-id #:clip-start #:clip-duration #:clip-scale #:clip-x
+           #:clip-y))
 
 (cl:defpackage #:camtasia-toolkit/ir
   (:use #:cl)
@@ -56,6 +70,8 @@ that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
   (:use #:cl)
   (:local-nicknames (#:ir #:camtasia-toolkit/ir)
                     (#:tm #:camtasia-toolkit/time)
+                    (#:core #:camtasia-toolkit/core)
+                    (#:boundary #:aion/boundary)
                     (#:j #:camtasia-toolkit/json))
   (:documentation "Pure compiler from a validated IR plus probed sources to the Camtasia 2025
 .tscproj v9.0 JSON tree. No IO: file facts arrive in SOURCE structs.")

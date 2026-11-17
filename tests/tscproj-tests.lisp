@@ -14,15 +14,19 @@
   (tsc:make-source :src refs :file-name file :width w :height h :last-mod "L" :time-added "A"))
 
 (test framing-scale-factors
+  ;; The core divides in doubles. Each expected value is the exact fraction rounded once to a
+  ;; double, which is what slice 1 wrote: it divided exactly and then converted.
   (flet ((s (kind w h &optional (scale 1))
-           (tsc:framing-scale-factor (ir::make-framing :kind kind :scale scale) w h 1920 1080)))
-    (is (= 27/100 (s :fit 6000 4000)) "FF's frustrated.jpeg: fit 0.27")
-    (is (= 2 (s :fill 960 540)))
-    (is (= 6/5 (s :fill 1600 1200)) "4:3 fill matches the width, crops top and bottom")
-    (is (= 9/10 (s :fit 1600 1200)) "4:3 fit pillar-boxes")
-    (is (= 1 (s :native 853 480)))
-    (is (= 1920/853 (s :width 853 480)))
-    (is (= 1/2 (s :custom 10 10 1/2)))))
+           (tsc:framing-scale-factor (ir::make-framing :kind kind :scale scale) w h 1920 1080))
+         (dbl (x) (float x 1d0)))
+    (is (eql (dbl 27/100) (s :fit 6000 4000)) "FF's frustrated.jpeg: fit 0.27")
+    (is (eql 2d0 (s :fill 960 540)))
+    (is (eql (dbl 6/5) (s :fill 1600 1200)) "4:3 fill matches the width, crops top and bottom")
+    (is (eql (dbl 9/10) (s :fit 1600 1200)) "4:3 fit pillar-boxes")
+    (is (eql 1d0 (s :native 853 480)))
+    (is (eql (dbl 1920/853) (s :width 853 480)))
+    (is (eql (dbl 1080/480) (s :height 853 480)))
+    (is (eql 0.5d0 (s :custom 10 10 1/2)))))
 
 (test top-level-shape
   (let ((p (compile-json (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":2}]}")

@@ -7,6 +7,8 @@
                     (#:probe #:camtasia-toolkit/probe)
                     (#:png #:camtasia-toolkit/png)
                     (#:tsc #:camtasia-toolkit/tscproj)
+                    (#:core #:camtasia-toolkit/core)
+                    (#:boundary #:aion/boundary)
                     (#:j #:camtasia-toolkit/json)
                     (#:build #:camtasia-toolkit/build)
                     (#:fs #:aion/fs)

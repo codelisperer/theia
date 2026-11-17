@@ -10,13 +10,16 @@
                "com.inuoe.jzon"
                "aion/path"
                "aion/fs"
-               "aion/log")
+               "aion/log"
+               "coalton"          ; the typed core (src/core.lisp)
+               "aion/boundary")   ; checks the lists the shell passes into the core
   :serial t
   :components ((:module "src"
                 :serial t
                 :components ((:file "packages")
                              (:file "json")
                              (:file "time")
+                             (:file "core")
                              (:file "ir")
                              (:file "probe")
                              (:file "png")
@@ -36,6 +39,7 @@
                              (:file "time-tests")
                              (:file "ir-tests")
                              (:file "probe-tests")
+                             (:file "core-tests")
                              (:file "tscproj-tests")
                              (:file "build-tests"))))
   :perform (test-op (o c)

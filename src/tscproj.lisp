@@ -12,6 +12,11 @@
 ;;;;   +y up.
 ;;;;
 ;;;; Slice 1 compiles still images, back to back on one track, one scene after another.
+;;;;
+;;;; Since slice 2 the placement arithmetic (ids, ticks, scale) is in the typed Coalton core,
+;;;; camtasia-toolkit/core. This file resolves the IR into the core's types (seconds become
+;;;; whole frames, assets become sourceBin ids and pixel sizes), calls CORE:LAYOUT, and turns
+;;;; the placed clips into Camtasia's JSON.
 
 (cl:in-package #:camtasia-toolkit/tscproj)
 
@@ -33,17 +38,17 @@ bundle."
   (let ((dot (position #\. file-name :from-end t)))
     (if (and dot (plusp dot)) (subseq file-name 0 dot) file-name)))
 
+(defun core-framing (framing)
+  "FRAMING, an IR framing, as the core's Framing."
+  (core:framing-from (ecase (ir:framing-kind framing)
+                       (:fit "fit") (:fill "fill") (:native "native")
+                       (:width "width") (:height "height") (:custom "custom"))
+                     (d (ir:framing-scale framing))))
+
 (defun framing-scale-factor (framing width height canvas-width canvas-height)
-  "The uniform scale that places a WIDTH x HEIGHT source on the canvas as FRAMING asks."
-  (let ((sx (/ canvas-width width))
-        (sy (/ canvas-height height)))
-    (ecase (ir:framing-kind framing)
-      (:fit (min sx sy))
-      (:fill (max sx sy))
-      (:native 1)
-      (:width sx)
-      (:height sy)
-      (:custom (ir:framing-scale framing)))))
+  "The uniform scale, a double, that places a WIDTH x HEIGHT source on the canvas as FRAMING
+asks. Computed by the core."
+  (core:framing-scale (core-framing framing) width height canvas-width canvas-height))
 
 (defun source-for (video shot sources)
   (let ((src (ir:shot-asset-src video shot)))
@@ -72,24 +77,24 @@ bundle."
                                         "metaData" (format nil "~A;" (source-file-name source))))
            "metadata" (j:obj "timeAdded" (source-time-added source)))))
 
-(defun image-clip (id source-id source framing canvas start-ticks duration-ticks)
-  (let* ((scale (d (framing-scale-factor framing (source-width source) (source-height source)
-                                         (ir:canvas-width canvas) (ir:canvas-height canvas))))
-         (x (ir:framing-x framing))
-         (y (ir:framing-y framing)))
-    (j:obj "id" id
+(defun image-clip (clip source)
+  "The IMFile JSON for CLIP, a core PlacedClip, showing SOURCE."
+  (let ((scale (core:clip-scale clip))
+        (x (core:clip-x clip))
+        (y (core:clip-y clip)))
+    (j:obj "id" (core:clip-id clip)
            "_type" "IMFile"
-           "src" source-id
+           "src" (core:clip-source-id clip)
            "trackNumber" 0
            "attributes" (j:obj "ident" (base-name (source-file-name source)))
-           "parameters" (j:obj "translation0" (if (zerop x) :omit (d x))
-                               "translation1" (if (zerop y) :omit (d y))
+           "parameters" (j:obj "translation0" (if (zerop x) :omit x)
+                               "translation1" (if (zerop y) :omit y)
                                "geometryCrop0" 0d0 "geometryCrop1" 0d0
                                "geometryCrop2" 0d0 "geometryCrop3" 0d0
                                "scale0" scale "scale1" scale)
            "effects" (j:arr)
-           "start" start-ticks
-           "duration" duration-ticks
+           "start" (core:clip-start clip)
+           "duration" (core:clip-duration clip)
            "mediaStart" 0
            "mediaDuration" 1
            "scalar" 1
@@ -108,31 +113,40 @@ bundle."
          "lang" "en" "alignment" 0 "defaultFontSize" t "opacity" 0.5d0
          "backgroundEnabled" t "backgroundOnlyAroundText" t))
 
+(defun resolve-scenes (video sources)
+  "VIDEO's scenes as core ResolvedScenes: durations in whole frames, each shot's asset as its
+1-based sourceBin id with the source's pixel size."
+  (let ((fps (ir:canvas-fps (ir:video-canvas video))))
+    (flet ((frames (seconds) (tm:seconds->frames seconds fps)))
+      (loop :for scene :in (ir:video-scenes video)
+            :collect (core:make-scene
+                      (boundary:check-elements
+                       (loop :for shot :in (ir:scene-shots scene)
+                             :collect (let* ((index (source-for video shot sources))
+                                             (source (nth index sources))
+                                             (framing (ir:shot-framing shot)))
+                                        (core:make-shot (1+ index)
+                                                        (source-width source)
+                                                        (source-height source)
+                                                        (frames (ir:shot-duration shot))
+                                                        (core-framing framing)
+                                                        (d (ir:framing-x framing))
+                                                        (d (ir:framing-y framing)))))
+                       'core:resolvedshot :function 'core:make-scene :argument 'shots)
+                      (if (ir:scene-duration scene) (frames (ir:scene-duration scene)) 0)
+                      (frames (ir:scene-gap scene)))))))
+
 (defun layout-clips (video sources first-id)
-  "The visual clips of VIDEO in timeline order, ids from FIRST-ID. Times are counted in whole
-frames so rounding never accumulates across shots."
+  "The visual clips of VIDEO as JSON, in timeline order, ids from FIRST-ID."
   (let* ((canvas (ir:video-canvas video))
-         (fps (ir:canvas-fps canvas))
-         (id first-id)
-         (cursor 0)
-         (clips '()))
-    (dolist (scene (ir:video-scenes video))
-      (let ((scene-start cursor))
-        (dolist (shot (ir:scene-shots scene))
-          (let* ((index (source-for video shot sources))
-                 (frames (tm:seconds->frames (ir:shot-duration shot) fps)))
-            (push (image-clip id (1+ index) (nth index sources) (ir:shot-framing shot) canvas
-                              (tm:frames->ticks cursor fps) (tm:frames->ticks frames fps))
-                  clips)
-            (incf id)
-            (incf cursor frames)))
-        (let ((scene-frames (max (- cursor scene-start)
-                                 (if (ir:scene-duration scene)
-                                     (tm:seconds->frames (ir:scene-duration scene) fps)
-                                     0))))
-          (setf cursor (+ scene-start scene-frames
-                          (tm:seconds->frames (ir:scene-gap scene) fps))))))
-    (nreverse clips)))
+         (placed (core:layout (core:make-canvas (ir:canvas-width canvas) (ir:canvas-height canvas)
+                                                (ir:canvas-fps canvas))
+                              (boundary:check-elements (resolve-scenes video sources)
+                                                       'core:resolvedscene
+                                                       :function 'core:layout :argument 'scenes)
+                              first-id)))
+    (mapcar (lambda (clip) (image-clip clip (nth (1- (core:clip-source-id clip)) sources)))
+            placed)))
 
 (defun compile-project (video sources &key (date "") (title (ir:video-title video)))
   "The .tscproj JSON tree for VIDEO. SOURCES lists the probed files in sourceBin order; DATE is
