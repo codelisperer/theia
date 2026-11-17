@@ -97,3 +97,14 @@
       (is (= 1 (camtasia-toolkit:run-cli (list "validate" (namestring bad)))))
       (is (= 2 (camtasia-toolkit:run-cli (list "validate"))))
       (is (= 0 (camtasia-toolkit:run-cli (list "demo" (namestring dir))))))))
+
+(test last-mod-is-the-file-time-in-utc
+  ;; Camtasia 2025 rewrites sourceBin lastMod as the file's modification time in UTC (round 1).
+  (with-temp-dir (dir)
+    (let* ((png (write-test-png dir "a.png" 8 8))
+           (ir-file (write-text (merge-pathnames "v.cvir.json" dir)
+                                (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":1}]}")))
+           (project (build:build-project ir-file (merge-pathnames "out/" dir))))
+      (multiple-value-bind (s m h day mon year) (decode-universal-time (file-write-date png) 0)
+        (is (string= (format nil "~4,'0D~2,'0D~2,'0DT~2,'0D~2,'0D~2,'0D" year mon day h m s)
+                     (jpath (read-json project) "sourceBin" 0 "lastMod")))))))
