@@ -3,7 +3,11 @@
 Generate Camtasia 2025 projects from **cvir**, a JSON description of a video. Camtasia then only
 has to open the project and export it.
 
-## Status: slice 1
+## Status: slice 2
+
+Slice 1 compiled stills into a project that Camtasia 2025 opens and re-saves without changing
+the timeline (checked 2026-11-17). Slice 2 moved the timeline arithmetic into a typed Coalton
+core (`src/core.lisp`); the output is the same as slice 1's.
 
 Supported: canvas size, frame rate and background colour; still images (PNG, JPEG); scenes of
 back-to-back shots; framing `fit`, `fill`, `native`, `width`, `height` or

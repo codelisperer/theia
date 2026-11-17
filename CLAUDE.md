@@ -32,5 +32,11 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
 - **No real media and no client data in the repo.** Tests and `cons demo` generate PNGs
   (`png.lisp`).
 - Only Bob opens generated projects in Camtasia. Agents do not launch Camtasia or Audiate.
-- Slice 2 (planned): the typed Coalton core for the resolved IR, once Bob has confirmed the
-  slice-1 output opens.
+- The placement arithmetic is in the typed Coalton core, `src/core.lisp` (slice 2): the shell
+  resolves the IR (seconds to whole frames, assets to sourceBin ids and pixel sizes), calls
+  `core:layout`, and writes JSON from the placed clips. New arithmetic about the timeline goes
+  in the core; reading files, probing and JSON stay in CL. Every list the shell passes into
+  the core is wrapped in `boundary:check-elements`.
+- Camtasia 2025 round-trip findings (2026-11-17), to apply when video and audio arrive: clip
+  durations must be whole frames, rounded down to fit the media; clip ids are numbered in track
+  order; a source's `lastMod` is UTC.
