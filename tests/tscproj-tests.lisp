@@ -17,7 +17,7 @@
   ;; The core divides in doubles. Each expected value is the exact fraction rounded once to a
   ;; double, which is what slice 1 wrote: it divided exactly and then converted.
   (flet ((s (kind w h &optional (scale 1))
-           (tsc:framing-scale-factor (ir::make-framing :kind kind :scale scale) w h 1920 1080))
+           (tsc:framing-scale-factor (ir:make-framing :kind kind :scale scale) w h 1920 1080))
          (dbl (x) (float x 1d0)))
     (is (eql (dbl 27/100) (s :fit 6000 4000)) "FF's frustrated.jpeg: fit 0.27")
     (is (eql 2d0 (s :fill 960 540)))

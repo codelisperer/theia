@@ -31,15 +31,21 @@
   (:documentation "Valid cvir 0.1 that this version of the compiler cannot honour."))
 
 (defun fail (path control &rest args)
+  "Signal a CVIR-ERROR at the JSON PATH, with a message made by FORMAT from CONTROL and ARGS.
+Exported so that later stages (the compiler) can report a problem they find in the document
+with the same condition and path syntax as the parser."
   (error 'cvir-error :path path :message (apply #'format nil control args)))
 
 (defun unsupported (path control &rest args)
+  "Signal a CVIR-UNSUPPORTED at the JSON PATH, like FAIL."
   (error 'cvir-unsupported :path path :message (apply #'format nil control args)))
 
-(defun sub (path key)
+(defun path-key (path key)
+  "The JSON path of KEY inside the object at PATH: scenes[0] and \"gap\" give scenes[0].gap."
   (if (or (null path) (string= path "")) key (format nil "~A.~A" path key)))
 
-(defun idx (path index)
+(defun path-index (path index)
+  "The JSON path of element INDEX of the array at PATH: scenes and 2 give scenes[2]."
   (format nil "~A[~D]" path index))
 
 ;;; ---------------------------------------------------------------------------------------------
@@ -74,7 +80,7 @@
   "The value of KEY in the JSON OBJECT at PATH, checked to be of TYPE. A missing key is an error
 when REQUIRED, otherwise DEFAULT."
   (multiple-value-bind (value present) (gethash key object)
-    (cond (present (check-shape value type (sub path key)))
+    (cond (present (check-shape value type (path-key path key)))
           (required (fail path "missing required key ~S" key))
           (t default))))
 
@@ -84,9 +90,9 @@ Keys are checked in sorted order so the reported key does not depend on hash ord
   (let ((keys (sort (loop :for k :being :the :hash-keys :of object :collect k) #'string<)))
     (dolist (key keys)
       (cond ((not (member key allowed :test #'string=))
-             (fail (sub path key) "unknown key; cvir 0.1 allows ~{~A~^, ~}" allowed))
+             (fail (path-key path key) "unknown key; cvir 0.1 allows ~{~A~^, ~}" allowed))
             ((not (member key supported :test #'string=))
-             (unsupported (sub path key) "the ~S key" key))))))
+             (unsupported (path-key path key) "the ~S key" key))))))
 
 (defun positive-number (value path)
   (unless (and (realp value) (plusp value))
@@ -293,13 +299,13 @@ outside this list is a typo, and Camtasia would not know it.")
         (height (field object "height" path :type :integer :default 1080))
         (fps (field object "fps" path :type :integer :default 30))
         (background (gethash "background" object)))
-    (unless (plusp width) (fail (sub path "width") "must be positive"))
-    (unless (plusp height) (fail (sub path "height") "must be positive"))
+    (unless (plusp width) (fail (path-key path "width") "must be positive"))
+    (unless (plusp height) (fail (path-key path "height") "must be positive"))
     (unless (tm:supported-fps-p fps)
-      (fail (sub path "fps") "must be one of 24, 25, 30, 50, 60; got ~A" fps))
+      (fail (path-key path "fps") "must be one of 24, 25, 30, 50, 60; got ~A" fps))
     (make-canvas :width width :height height :fps fps
                  :background (if background
-                                 (parse-color background (sub path "background"))
+                                 (parse-color background (path-key path "background"))
                                  '(0 0 0 255))
                  :loudness (field object "loudness" path :type :number :default -18)
                  :normalize (field object "normalize" path :type :boolean :default t))))
@@ -321,7 +327,7 @@ outside this list is a typo, and Camtasia would not know it.")
   (let ((keys (sort (loop :for k :being :the :hash-keys :of object :collect k) #'string<)))
     (loop :for key :in keys
           :for value := (gethash key object)
-          :for at := (sub path key)
+          :for at := (path-key path key)
           :collect (make-asset
                     :key key
                     :src (cond ((stringp value) (check-src value at))
@@ -329,9 +335,9 @@ outside this list is a typo, and Camtasia would not know it.")
                                 (check-keys value at :allowed '("src" "in" "note")
                                                      :supported '("src" "in" "note"))
                                 (when (gethash "in" value)
-                                  (non-negative-number (gethash "in" value) (sub at "in")))
+                                  (non-negative-number (gethash "in" value) (path-key at "in")))
                                 (check-src (field value "src" at :type :string :required t)
-                                           (sub at "src")))
+                                           (path-key at "src")))
                                (t (fail at "expected a path string or an object with \"src\", got ~A"
                                         (describe-json value))))))))
 
@@ -347,7 +353,7 @@ outside this list is a typo, and Camtasia would not know it.")
         ((hash-table-p value)
          (check-keys value path :allowed *framing-keys* :supported *framing-supported*)
          (let ((scale (field value "scale" path :type :number :default 1)))
-           (positive-number scale (sub path "scale"))
+           (positive-number scale (path-key path "scale"))
            (make-framing :kind :custom :scale scale
                          :x (field value "x" path :type :number :default 0)
                          :y (field value "y" path :type :number :default 0))))
@@ -372,15 +378,15 @@ shot's edge (Camtasia's Fade), and a dip through black when BETWEEN two shots (F
           ((hash-table-p value)
            (cond ((nth-value 1 (gethash "dissolve" value))
                   (check-keys value path :allowed '("dissolve") :supported '("dissolve"))
-                  (make "Dissolve" (gethash "dissolve" value) (sub path "dissolve")))
+                  (make "Dissolve" (gethash "dissolve" value) (path-key path "dissolve")))
                  (t
                   (check-keys value path :allowed '("type" "duration" "params")
                                          :supported '("type" "duration"))
                   (let ((name (field value "type" path :type :string :required t)))
                     (unless (member name *transition-names* :test #'string=)
-                      (fail (sub path "type") "~S is not a Camtasia 2025 transition name" name))
+                      (fail (path-key path "type") "~S is not a Camtasia 2025 transition name" name))
                     (make name (field value "duration" path :type :number :default 1)
-                          (sub path "duration"))))))
+                          (path-key path "duration"))))))
           (t (fail path "expected a transition, got ~A" (describe-json value))))))
 
 (defun parse-weight (value path)
@@ -397,28 +403,28 @@ returned as the second value."
         (box (field object "box" path :type :array))
         (align (field object "align" path :type :string)))
     (when outline
-      (check-keys outline (sub path "outline") :allowed '("color" "width")
+      (check-keys outline (path-key path "outline") :allowed '("color" "width")
                                                :supported '("color" "width")))
     (when (and align (not (member align '("left" "center" "right") :test #'string=)))
-      (fail (sub path "align") "expected left, center or right, got ~S" align))
+      (fail (path-key path "align") "expected left, center or right, got ~S" align))
     (when box
       (unless (and (= (length box) 2) (every (lambda (n) (and (realp n) (plusp n))) box))
-        (fail (sub path "box") "expected [width, height] in pixels, both positive")))
+        (fail (path-key path "box") "expected [width, height] in pixels, both positive")))
     (values
      (make-text-style
       :font (let ((font (field object "font" path :type :string)))
-              (when (equal font "") (fail (sub path "font") "must not be empty"))
+              (when (equal font "") (fail (path-key path "font") "must not be empty"))
               font)
       :size (let ((size (field object "size" path :type :number)))
-              (and size (positive-number size (sub path "size"))))
-      :color (let ((c (gethash "color" object))) (and c (parse-color c (sub path "color"))))
+              (and size (positive-number size (path-key path "size"))))
+      :color (let ((c (gethash "color" object))) (and c (parse-color c (path-key path "color"))))
       :weight (let ((w (field object "weight" path :type :string)))
-                (and w (parse-weight w (sub path "weight"))))
+                (and w (parse-weight w (path-key path "weight"))))
       :outline-color (let ((c (and outline (gethash "color" outline))))
-                       (and c (parse-color c (sub (sub path "outline") "color"))))
-      :outline-width (let ((w (and outline (field outline "width" (sub path "outline")
+                       (and c (parse-color c (path-key (path-key path "outline") "color"))))
+      :outline-width (let ((w (and outline (field outline "width" (path-key path "outline")
                                                   :type :number))))
-                       (and w (non-negative-number w (sub (sub path "outline") "width"))))
+                       (and w (non-negative-number w (path-key (path-key path "outline") "width"))))
       :align align
       :box (and box (coerce box 'list)))
      (field object "extends" path :type :string))))
@@ -443,18 +449,18 @@ followed and the defaults filled in."
       (let ((raw (make-hash-table :test 'equal))
             (names (sort (loop :for k :being :the :hash-keys :of object :collect k) #'string<)))
         (dolist (name names)
-          (multiple-value-bind (style extends) (parse-style (gethash name object) (sub path name))
+          (multiple-value-bind (style extends) (parse-style (gethash name object) (path-key path name))
             (setf (gethash name raw) (cons style extends))))
         (labels ((resolve (name chain)
                    (when (member name chain :test #'string=)
-                     (fail (sub (sub path name) "extends")
+                     (fail (path-key (path-key path name) "extends")
                            "styles extend each other in a loop: ~{~A~^ -> ~}"
                            (reverse (cons name chain))))
                    (destructuring-bind (style . extends) (gethash name raw)
                      (if extends
                          (if (nth-value 1 (gethash extends raw))
                              (merge-styles style (resolve extends (cons name chain)))
-                             (fail (sub (sub path name) "extends") "no style named ~S" extends))
+                             (fail (path-key (path-key path name) "extends") "no style named ~S" extends))
                          (merge-styles style *default-text-style*)))))
           (loop :for name :in names :collect (cons name (resolve name '())))))))
 
@@ -467,9 +473,9 @@ followed and the defaults filled in."
         ((hash-table-p value)
          (check-keys value path :allowed '("x" "y" "units") :supported '("x" "y" "units"))
          (let ((units (field value "units" path :type :string :default "px-from-center")))
-           (cond ((string= units "fraction") (unsupported (sub path "units") "fraction units"))
+           (cond ((string= units "fraction") (unsupported (path-key path "units") "fraction units"))
                  ((string/= units "px-from-center")
-                  (fail (sub path "units") "expected px-from-center or fraction, got ~S" units))))
+                  (fail (path-key path "units") "expected px-from-center or fraction, got ~S" units))))
          (cons (field value "x" path :type :number :default 0)
                (field value "y" path :type :number :default 0)))
         (t (fail path "expected a position, got ~A" (describe-json value)))))
@@ -491,52 +497,52 @@ followed and the defaults filled in."
   (let ((kind (field object "kind" path :type :string :required t)))
     (unless (member kind '("text" "image" "video" "pip" "arrow" "shape" "blur" "library")
                     :test #'string=)
-      (fail (sub path "kind") "unknown overlay kind ~S" kind))
-    (unless (string= kind "text") (unsupported (sub path "kind") "~A overlays" kind)))
+      (fail (path-key path "kind") "unknown overlay kind ~S" kind))
+    (unless (string= kind "text") (unsupported (path-key path "kind") "~A overlays" kind)))
   (check-keys object path :allowed *overlay-keys* :supported *overlay-supported*)
   (let ((text (field object "text" path :required t))
         (style-name (field object "style" path :type :string))
         (start (field object "start" path :default 0)))
-    (cond ((json-array-p text) (unsupported (sub path "text") "text runs with their own styles"))
-          ((not (stringp text)) (fail (sub path "text") "expected a string, got ~A"
+    (cond ((json-array-p text) (unsupported (path-key path "text") "text runs with their own styles"))
+          ((not (stringp text)) (fail (path-key path "text") "expected a string, got ~A"
                                       (describe-json text)))
-          ((string= text "") (fail (sub path "text") "must not be empty")))
-    (when (hash-table-p start) (unsupported (sub path "start") "word anchors and absolute times"))
-    (non-negative-number start (sub path "start"))
+          ((string= text "") (fail (path-key path "text") "must not be empty")))
+    (when (hash-table-p start) (unsupported (path-key path "start") "word anchors and absolute times"))
+    (non-negative-number start (path-key path "start"))
     (make-overlay
      :text text
      :style (if style-name
                 (or (cdr (assoc style-name styles :test #'string=))
-                    (fail (sub path "style") "no style named ~S" style-name))
+                    (fail (path-key path "style") "no style named ~S" style-name))
                 *default-text-style*)
-     :position (parse-position (gethash "position" object) (sub path "position"))
+     :position (parse-position (gethash "position" object) (path-key path "position"))
      :start start
-     :duration (parse-overlay-duration (gethash "duration" object) (sub path "duration") fps)
+     :duration (parse-overlay-duration (gethash "duration" object) (path-key path "duration") fps)
      :fade-in (non-negative-number (field object "fade_in" path :type :number :default 0)
-                                   (sub path "fade_in"))
+                                   (path-key path "fade_in"))
      :fade-out (non-negative-number (field object "fade_out" path :type :number :default 0)
-                                    (sub path "fade_out"))
+                                    (path-key path "fade_out"))
      :path path)))
 
 (defun parse-shot (object path fps)
   (check-shape object :object path)
   (check-keys object path :allowed *shot-keys* :supported *shot-supported*)
   (let ((asset (field object "asset" path :type :string :required t)))
-    (when (string= asset "") (fail (sub path "asset") "must not be empty"))
-    (check-src asset (sub path "asset"))
+    (when (string= asset "") (fail (path-key path "asset") "must not be empty"))
+    (check-src asset (path-key path "asset"))
     (multiple-value-bind (duration present) (gethash "duration" object)
       (cond ((not present)
-             (unsupported (sub path "duration") "automatic shot length; give the seconds"))
+             (unsupported (path-key path "duration") "automatic shot length; give the seconds"))
             ((or (stringp duration) (hash-table-p duration))
-             (unsupported (sub path "duration") "~A; give the seconds" (describe-json duration)))
-            (t (positive-number duration (sub path "duration"))))
-      (frames-at-least-one duration (sub path "duration") fps)
+             (unsupported (path-key path "duration") "~A; give the seconds" (describe-json duration)))
+            (t (positive-number duration (path-key path "duration"))))
+      (frames-at-least-one duration (path-key path "duration") fps)
       (make-shot :asset asset :duration duration
-                 :framing (parse-framing (gethash "framing" object) (sub path "framing"))
+                 :framing (parse-framing (gethash "framing" object) (path-key path "framing"))
                  :transition-in (parse-transition (gethash "transition_in" object)
-                                                  (sub path "transition_in") fps)
+                                                  (path-key path "transition_in") fps)
                  :transition-out (parse-transition (gethash "transition_out" object)
-                                                   (sub path "transition_out") fps)))))
+                                                   (path-key path "transition_out") fps)))))
 
 (defun parse-scene (object path fps styles)
   (check-shape object :object path)
@@ -544,19 +550,19 @@ followed and the defaults filled in."
   (let* ((shots-json (field object "shots" path :type :array :default #()))
          (shots (loop :for shot :across shots-json
                       :for i :from 0
-                      :collect (parse-shot shot (idx (sub path "shots") i) fps)))
+                      :collect (parse-shot shot (path-index (path-key path "shots") i) fps)))
          (duration (let ((d (gethash "duration" object)))
-                     (and d (positive-number d (sub path "duration")))))
+                     (and d (positive-number d (path-key path "duration")))))
          (gap (non-negative-number (field object "gap" path :type :number :default 0)
-                                   (sub path "gap")))
+                                   (path-key path "gap")))
          (overlays (loop :for overlay :across (field object "overlays" path :type :array
                                                                          :default #())
                          :for i :from 0
-                         :collect (parse-overlay overlay (idx (sub path "overlays") i) styles fps)))
+                         :collect (parse-overlay overlay (path-index (path-key path "overlays") i) styles fps)))
          (scene (make-scene :id (field object "id" path :type :string)
                             :shots shots :gap gap :duration duration
                             :transition (parse-transition (gethash "transition" object)
-                                                          (sub path "transition") fps :between t)
+                                                          (path-key path "transition") fps :between t)
                             :overlays overlays)))
     (when (and (null shots) (null duration))
       (fail path "a scene needs shots or a duration"))
@@ -564,7 +570,7 @@ followed and the defaults filled in."
                (> (reduce #'+ shots :key (lambda (s) (tm:seconds->frames (shot-duration s) fps))
                                     :initial-value 0)
                   (tm:seconds->frames duration fps)))
-      (fail (sub path "duration") "the shots run ~,3F s, longer than the scene's ~A s"
+      (fail (path-key path "duration") "the shots run ~,3F s, longer than the scene's ~A s"
             (shots-length scene) duration))
     scene))
 
@@ -583,14 +589,14 @@ followed and the defaults filled in."
          (scenes-json (field document "scenes" "" :type :array :required t))
          (scenes (loop :for scene :across scenes-json
                        :for i :from 0
-                       :collect (parse-scene scene (idx "scenes" i) (canvas-fps canvas) styles))))
+                       :collect (parse-scene scene (path-index "scenes" i) (canvas-fps canvas) styles))))
     (when (null scenes) (fail "scenes" "needs at least one scene"))
     (let ((seen '()))
       (loop :for scene :in scenes :for i :from 0
             :for id := (scene-id scene)
             :when id
               :do (when (member id seen :test #'string=)
-                    (fail (sub (idx "scenes" i) "id") "duplicate scene id ~S" id))
+                    (fail (path-key (path-index "scenes" i) "id") "duplicate scene id ~S" id))
                   (push id seen)))
     (make-video :title (field document "title" "" :type :string :required t)
                 :description (field document "description" "" :type :string :default "")

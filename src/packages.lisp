@@ -49,6 +49,7 @@ and reads its values only through the MAKE-* functions and the accessors exporte
 structs. Anything malformed signals CVIR-ERROR naming the JSON path; anything valid in cvir 0.1
 that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
   (:export #:cvir-error #:cvir-error-path #:cvir-error-message #:cvir-unsupported
+           #:fail #:unsupported #:path-key #:path-index
            #:parse-cvir #:parse-cvir-file
            #:video #:video-title #:video-description #:video-asset-root #:video-canvas
            #:video-assets #:video-scenes
@@ -65,7 +66,7 @@ that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
            #:text-style-align #:text-style-box
            #:overlay #:overlay-text #:overlay-style #:overlay-position #:overlay-start
            #:overlay-duration #:overlay-fade-in #:overlay-fade-out #:overlay-path
-           #:framing #:framing-kind #:framing-scale #:framing-x #:framing-y
+           #:framing #:make-framing #:framing-kind #:framing-scale #:framing-x #:framing-y
            #:shot-asset-src #:shots-length #:scene-length))
 
 (cl:defpackage #:camtasia-toolkit/probe
