@@ -1,22 +1,25 @@
 ;;;; tscproj.lisp --- pure compiler: validated IR + probed sources -> .tscproj JSON tree.
 ;;;;
 ;;;; Target: Camtasia 2025 (Windows), project format "9.0". The layout and the defaults below are
-;;;; copied from projects Camtasia itself wrote (the "safe" key set). The smaller "minimal" key
-;;;; set is not used until Camtasia has been seen to accept it.
+;;;; copied from projects Camtasia itself wrote (the "safe" key set). Camtasia 2025 accepts a
+;;;; smaller set (round 1, 2026-11-17), but writing the full set means a re-save changes less.
 ;;;;
 ;;;; Invariants this module keeps:
 ;;;; - every time is integer ticks at 705,600,000/s, on a frame boundary;
-;;;; - ids are dense and sequential: sourceBin 1..n, then the timeline, then clips in order;
+;;;; - ids are dense and sequential: sourceBin 1..n, then the timeline, then clips walking the
+;;;;   tracks in order (Camtasia renumbers that way when it saves);
 ;;;; - a still image clip has mediaDuration 1 (one "frame" of a still source);
 ;;;; - scale is relative to the source's own pixels; translation is pixels from canvas centre,
 ;;;;   +y up.
 ;;;;
-;;;; Slice 1 compiles still images, back to back on one track, one scene after another.
+;;;; The placement arithmetic (ids, ticks, tracks, scale, anchors, transition edges) is in the
+;;;; typed Coalton core, camtasia-toolkit/core. This file resolves the IR into the core's types
+;;;; (seconds become whole frames, assets become sourceBin ids and pixel sizes), calls
+;;;; CORE:PLAN, checks what can only be checked in frames, and turns the plan into Camtasia's
+;;;; JSON.
 ;;;;
-;;;; Since slice 2 the placement arithmetic (ids, ticks, scale) is in the typed Coalton core,
-;;;; camtasia-toolkit/core. This file resolves the IR into the core's types (seconds become
-;;;; whole frames, assets become sourceBin ids and pixel sizes), calls CORE:LAYOUT, and turns
-;;;; the placed clips into Camtasia's JSON.
+;;;; Supported: still images back to back on track 0, scene by scene; transitions into, out of
+;;;; and between them; text overlays as callouts on the tracks above.
 
 (cl:in-package #:camtasia-toolkit/tscproj)
 
@@ -38,6 +41,9 @@ bundle."
   (let ((dot (position #\. file-name :from-end t)))
     (if (and dot (plusp dot)) (subseq file-name 0 dot) file-name)))
 
+;;; ---------------------------------------------------------------------------------------------
+;;; Resolving the IR into the core's types
+
 (defun core-framing (framing)
   "FRAMING, an IR framing, as the core's Framing."
   (core:framing-from (ecase (ir:framing-kind framing)
@@ -54,6 +60,134 @@ asks. Computed by the core."
   (let ((src (ir:shot-asset-src video shot)))
     (or (position src sources :key #'source-src :test (lambda (s list) (member s list :test #'string=)))
         (error "No resolved source for ~S; the shell must resolve every shot's asset." src))))
+
+(defun transition-frames (transition fps)
+  (if transition (tm:seconds->frames (ir:transition-seconds transition) fps) 0))
+
+(defun core-transition (transition fps)
+  "TRANSITION, an IR transition or NIL for a cut, as the core's Transition."
+  (if transition
+      (core:make-transition (ir:transition-name transition) (transition-frames transition fps))
+      (core:make-transition "" 0)))
+
+(defun check-shot-transitions (scene scene-path fps)
+  "Signal a CVIR-ERROR when a transition is longer than a clip it sits on. The core places
+transitions; this checks that they fit, because only the shell knows where in the document
+they came from."
+  (loop :for (shot next) :on (ir:scene-shots scene)
+        :for j :from 0
+        :for path := (ir::idx (ir::sub scene-path "shots") j)
+        :for frames := (tm:seconds->frames (ir:shot-duration shot) fps)
+        :do (when (> (+ (transition-frames (ir:shot-transition-in shot) fps)
+                        (transition-frames (ir:shot-transition-out shot) fps))
+                     frames)
+              (ir::fail path "its transitions in and out are longer than the shot"))
+            (when (and next
+                       (ir:scene-transition scene)
+                       (null (ir:shot-transition-out shot))
+                       (null (ir:shot-transition-in next))
+                       (> (transition-frames (ir:scene-transition scene) fps)
+                          (min frames (tm:seconds->frames (ir:shot-duration next) fps))))
+              (ir::fail (ir::sub scene-path "transition")
+                        "the transition is longer than shot ~D or shot ~D next to it" j (1+ j)))))
+
+(defun line-count (text)
+  (1+ (count #\Newline (remove #\Return text))))
+
+(defun overlay-box (overlay canvas)
+  "OVERLAY's callout box as (width height) in pixels: its style's box, or five sixths of the
+canvas width and enough height for its lines of text at the style's size."
+  (let ((style (ir:overlay-style overlay)))
+    (or (ir:text-style-box style)
+        (list (* 5/6 (ir:canvas-width canvas))
+              (round (* (ir:text-style-size style)
+                        (+ (* 14/10 (line-count (ir:overlay-text overlay))) 6/10)))))))
+
+(defun overlay-offset (overlay canvas box)
+  "The (x y) offset from canvas centre of OVERLAY, whose box is BOX."
+  (let ((position (ir:overlay-position overlay)))
+    (if (consp position)
+        (list (d (car position)) (d (cdr position)))
+        (let ((anchor (string-downcase (symbol-name position))))
+          (list (core:anchor-x anchor (ir:canvas-width canvas) (ir:canvas-height canvas)
+                               (d (first box)))
+                (core:anchor-y anchor (ir:canvas-height canvas) (d (second box))))))))
+
+(defun resolve-shot (video shot sources fps)
+  (let* ((index (source-for video shot sources))
+         (source (nth index sources))
+         (framing (ir:shot-framing shot)))
+    (core:make-shot (1+ index)
+                    (source-width source)
+                    (source-height source)
+                    (tm:seconds->frames (ir:shot-duration shot) fps)
+                    (core-framing framing)
+                    (d (ir:framing-x framing))
+                    (d (ir:framing-y framing))
+                    (core-transition (ir:shot-transition-in shot) fps)
+                    (core-transition (ir:shot-transition-out shot) fps))))
+
+(defun resolve-overlay (overlay tag fps)
+  (let ((duration (ir:overlay-duration overlay)))
+    (core:make-overlay tag
+                       (tm:seconds->frames (ir:overlay-start overlay) fps)
+                       (if (eq duration :scene-end) 0 (tm:seconds->frames duration fps))
+                       (eq duration :scene-end)
+                       (tm:seconds->frames (ir:overlay-fade-in overlay) fps)
+                       (tm:seconds->frames (ir:overlay-fade-out overlay) fps))))
+
+(defun resolve-scenes (video sources overlays)
+  "VIDEO's scenes as core ResolvedScenes. OVERLAYS is a vector of every IR overlay in document
+order; an overlay's index in it is the tag the core hands back."
+  (let ((fps (ir:canvas-fps (ir:video-canvas video))))
+    (loop :for scene :in (ir:video-scenes video)
+          :for i :from 0
+          :do (check-shot-transitions scene (ir::idx "scenes" i) fps)
+          :collect (core:make-scene
+                    (boundary:check-elements
+                     (loop :for shot :in (ir:scene-shots scene)
+                           :collect (resolve-shot video shot sources fps))
+                     'core:resolvedshot :function 'core:make-scene :argument 'shots)
+                    (if (ir:scene-duration scene) (tm:seconds->frames (ir:scene-duration scene) fps) 0)
+                    (tm:seconds->frames (ir:scene-gap scene) fps)
+                    (core-transition (ir:scene-transition scene) fps)
+                    (boundary:check-elements
+                     (loop :for overlay :in (ir:scene-overlays scene)
+                           :collect (resolve-overlay overlay (position overlay overlays) fps))
+                     'core:resolvedoverlay :function 'core:make-scene :argument 'overlays)))))
+
+(defun check-placed-overlay (placed overlay fps)
+  "Signal a CVIR-ERROR when OVERLAY, as the core PLACED it, has no time on screen or fades for
+longer than it lasts."
+  (let ((frames (floor (core:overlay-duration placed) (tm:ticks-per-frame fps)))
+        (path (ir:overlay-path overlay)))
+    (when (<= frames 0)
+      (ir::fail (ir::sub path "start") "the overlay starts at or after the end of its scene"))
+    (when (> (+ (tm:seconds->frames (ir:overlay-fade-in overlay) fps)
+                (tm:seconds->frames (ir:overlay-fade-out overlay) fps))
+             frames)
+      (ir::fail path "its fades in and out are longer than the overlay"))))
+
+(defun plan-video (video sources first-id)
+  "The core's plan for VIDEO, after the checks that need it. Returns the plan and the vector of
+IR overlays its tags index."
+  (let* ((canvas (ir:video-canvas video))
+         (overlays (coerce (loop :for scene :in (ir:video-scenes video)
+                                 :append (ir:scene-overlays scene))
+                           'simple-vector))
+         (plan (core:plan (core:make-canvas (ir:canvas-width canvas) (ir:canvas-height canvas)
+                                            (ir:canvas-fps canvas))
+                          (boundary:check-elements (resolve-scenes video sources overlays)
+                                                   'core:resolvedscene
+                                                   :function 'core:plan :argument 'scenes)
+                          first-id)))
+    (dolist (placed (core:plan-overlays plan))
+      (check-placed-overlay placed (aref overlays (core:overlay-tag placed))
+                            (ir:canvas-fps canvas)))
+    (values plan overlays)))
+
+;;; ---------------------------------------------------------------------------------------------
+;;; JSON
 
 (defun color-array (rgba) (apply #'j:arr rgba))
 
@@ -77,6 +211,10 @@ asks. Computed by the core."
                                         "metaData" (format nil "~A;" (source-file-name source))))
            "metadata" (j:obj "timeAdded" (source-time-added source)))))
 
+(defun clip-metadata ()
+  (j:obj "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
+         "colorAttribute" (j:obj "type" "color" "value" (j:arr 0 0 0 0))))
+
 (defun image-clip (clip source)
   "The IMFile JSON for CLIP, a core PlacedClip, showing SOURCE."
   (let ((scale (core:clip-scale clip))
@@ -99,9 +237,112 @@ asks. Computed by the core."
            "mediaDuration" 1
            "scalar" 1
            "trimStartSum" 0
-           "metadata" (j:obj "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
-                             "colorAttribute" (j:obj "type" "color" "value" (j:arr 0 0 0 0)))
+           "metadata" (clip-metadata)
            "animationTracks" (j:obj))))
+
+(defun utf-16-length (string)
+  "STRING's length in UTF-16 code units, which is how Camtasia counts text ranges."
+  (loop :for c :across string :sum (if (> (char-code c) #xFFFF) 2 1)))
+
+(defun callout-text (text)
+  "TEXT with each line break (LF, CR or CRLF) written as one carriage return, as Camtasia
+stores them."
+  (with-output-to-string (out)
+    (let ((i 0) (n (length text)))
+      (loop :while (< i n)
+            :do (let ((c (char text i)))
+                  (cond ((char= c #\Return)
+                         (write-char #\Return out)
+                         (when (and (< (1+ i) n) (char= (char text (1+ i)) #\Newline))
+                           (incf i)))
+                        ((char= c #\Newline) (write-char #\Return out))
+                        (t (write-char c out)))
+                  (incf i))))))
+
+(defun channel (rgba index) (d (/ (nth index rgba) 255)))
+
+(defun text-run (name end value type)
+  (j:obj "name" name "rangeEnd" end "rangeStart" 0 "value" value "valueType" type))
+
+(defun text-callout (placed overlay canvas)
+  "The Callout JSON for OVERLAY, placed by the core as PLACED. The key set and order are those
+of the title Camtasia 2025 wrote when it re-saved round-1 test T2."
+  (let* ((style (ir:overlay-style overlay))
+         (text (callout-text (ir:overlay-text overlay)))
+         (end (utf-16-length text))
+         (color (ir:text-style-color style))
+         (outline (ir:text-style-outline-color style))
+         (weight (ir:text-style-weight style))
+         (box (overlay-box overlay canvas))
+         (offset (overlay-offset overlay canvas box))
+         (x (first offset))
+         (y (second offset)))
+    (j:obj "id" (core:overlay-id placed)
+           "_type" "Callout"
+           "def" (j:obj "kind" "remix"
+                        "shape" "text"
+                        "style" "basic"
+                        "corner-radius" 8d0
+                        "enable-ligatures" 1d0
+                        "height" (d (second box))
+                        "line-spacing" 0d0
+                        "text-stroke-alignment" 2d0
+                        "text-stroke-color-alpha" (channel outline 3)
+                        "text-stroke-color-blue" (channel outline 2)
+                        "text-stroke-color-green" (channel outline 1)
+                        "text-stroke-color-red" (channel outline 0)
+                        "text-stroke-width" (d (ir:text-style-outline-width style))
+                        "width" (d (first box))
+                        "word-wrap" 1d0
+                        "horizontal-alignment" (ir:text-style-align style)
+                        "resize-behavior" "resizeText"
+                        "text" text
+                        "vertical-alignment" "center"
+                        "font" (j:obj "color-blue" (channel color 2)
+                                      "color-green" (channel color 1)
+                                      "color-red" (channel color 0)
+                                      "size" (d (ir:text-style-size style))
+                                      "tracking" 0d0
+                                      "name" (ir:text-style-font style)
+                                      "weight" (if (= weight 700) "Bold" "Regular"))
+                        "textAttributes"
+                        (j:obj "type" "textAttributeList"
+                               "keyframes"
+                               (j:arr (j:obj "endTime" 0
+                                             "time" 0
+                                             "value" (j:arr
+                                                      (text-run "fontName" end (ir:text-style-font style) "string")
+                                                      (text-run "fontSize" end (d (ir:text-style-size style)) "double")
+                                                      (text-run "fgColor" end (format nil "(~{~D~^,~})" color) "color")
+                                                      (text-run "fontWeight" end weight "int")
+                                                      (text-run "fontItalic" end 0 "int")
+                                                      (text-run "underline" end 0 "int")
+                                                      (text-run "strikethrough" end 0 "int")
+                                                      (text-run "kerning" end 0d0 "double"))
+                                             "duration" 0))))
+           "attributes" (j:obj "ident" "" "autoRotateText" t)
+           "parameters" (j:obj "translation0" (if (zerop x) :omit x)
+                               "translation1" (if (zerop y) :omit y)
+                               "geometryCrop0" 0d0 "geometryCrop1" 0d0
+                               "geometryCrop2" 0d0 "geometryCrop3" 0d0)
+           "effects" (j:arr)
+           "start" (core:overlay-start placed)
+           "duration" (core:overlay-duration placed)
+           "mediaStart" 0
+           "mediaDuration" (core:overlay-duration placed)
+           "scalar" 1
+           "metadata" (clip-metadata)
+           "animationTracks" (j:obj))))
+
+(defun transition-json (transition)
+  (let ((left (core:transition-left transition))
+        (right (core:transition-right transition)))
+    (j:obj "name" (core:transition-name transition)
+           "duration" (core:transition-ticks transition)
+           "leftMedia" (if (zerop left) :omit left)
+           "rightMedia" (if (zerop right) :omit right)
+           "attributes" (j:obj "bypass" nil "reverse" nil "trivial" nil
+                               "useAudioPreRoll" t "useVisualPreRoll" t))))
 
 (defun track-attributes ()
   (j:obj "ident" "" "audioMuted" nil "videoHidden" nil "magnetic" nil "matte" 0 "solo" nil
@@ -113,40 +354,29 @@ asks. Computed by the core."
          "lang" "en" "alignment" 0 "defaultFontSize" t "opacity" 0.5d0
          "backgroundEnabled" t "backgroundOnlyAroundText" t))
 
-(defun resolve-scenes (video sources)
-  "VIDEO's scenes as core ResolvedScenes: durations in whole frames, each shot's asset as its
-1-based sourceBin id with the source's pixel size."
-  (let ((fps (ir:canvas-fps (ir:video-canvas video))))
-    (flet ((frames (seconds) (tm:seconds->frames seconds fps)))
-      (loop :for scene :in (ir:video-scenes video)
-            :collect (core:make-scene
-                      (boundary:check-elements
-                       (loop :for shot :in (ir:scene-shots scene)
-                             :collect (let* ((index (source-for video shot sources))
-                                             (source (nth index sources))
-                                             (framing (ir:shot-framing shot)))
-                                        (core:make-shot (1+ index)
-                                                        (source-width source)
-                                                        (source-height source)
-                                                        (frames (ir:shot-duration shot))
-                                                        (core-framing framing)
-                                                        (d (ir:framing-x framing))
-                                                        (d (ir:framing-y framing)))))
-                       'core:resolvedshot :function 'core:make-scene :argument 'shots)
-                      (if (ir:scene-duration scene) (frames (ir:scene-duration scene)) 0)
-                      (frames (ir:scene-gap scene)))))))
-
-(defun layout-clips (video sources first-id)
-  "The visual clips of VIDEO as JSON, in timeline order, ids from FIRST-ID."
-  (let* ((canvas (ir:video-canvas video))
-         (placed (core:layout (core:make-canvas (ir:canvas-width canvas) (ir:canvas-height canvas)
-                                                (ir:canvas-fps canvas))
-                              (boundary:check-elements (resolve-scenes video sources)
-                                                       'core:resolvedscene
-                                                       :function 'core:layout :argument 'scenes)
-                              first-id)))
-    (mapcar (lambda (clip) (image-clip clip (nth (1- (core:clip-source-id clip)) sources)))
-            placed)))
+(defun tracks-json (video sources plan overlays)
+  "One JSON track per track of PLAN: the shots on track 0, the overlays above, each track with
+its transitions."
+  (let ((canvas (ir:video-canvas video)))
+    (coerce
+     (loop :for track :from 0 :below (core:plan-track-count plan)
+           :collect
+           (let ((medias (if (zerop track)
+                             (mapcar (lambda (clip)
+                                       (image-clip clip (nth (1- (core:clip-source-id clip)) sources)))
+                                     (core:plan-clips plan))
+                             (loop :for placed :in (core:plan-overlays plan)
+                                   :when (= track (core:overlay-track placed))
+                                     :collect (text-callout placed
+                                                            (aref overlays (core:overlay-tag placed))
+                                                            canvas))))
+                 (transitions (loop :for transition :in (core:plan-transitions plan)
+                                    :when (= track (core:transition-track transition))
+                                      :collect (transition-json transition))))
+             (j:obj "trackIndex" track
+                    "medias" (coerce medias 'simple-vector)
+                    "transitions" (if transitions (coerce transitions 'simple-vector) :omit))))
+     'simple-vector)))
 
 (defun compile-project (video sources &key (date "") (title (ir:video-title video)))
   "The .tscproj JSON tree for VIDEO. SOURCES lists the probed files in sourceBin order; DATE is
@@ -154,46 +384,47 @@ the metadata timestamp string. Pure: everything it needs from the outside arrive
   (let* ((canvas (ir:video-canvas video))
          (fps (ir:canvas-fps canvas))
          (n (length sources))
-         (timeline-id (1+ n))
-         (clips (layout-clips video sources (+ n 2))))
-    (j:obj "title" title
-           "description" (ir:video-description video)
-           "author" ""
-           "targetLoudness" (d (ir:canvas-loudness canvas))
-           "shouldApplyLoudnessNormalization" (ir:canvas-normalize canvas)
-           "videoFormatFrameRate" fps
-           "audioFormatSampleRate" 44100
-           "allowSubFrameEditing" nil
-           "width" (d (ir:canvas-width canvas))
-           "height" (d (ir:canvas-height canvas))
-           "version" "9.0"
-           "editRate" tm:+edit-rate+
-           "authoringClientName" (j:obj "name" "Camtasia" "platform" "Windows"
-                                        "version" "2025.0.1")
-           "sourceBin" (coerce (loop :for source :in sources :for id :from 1
-                                     :collect (image-source-entry id source))
-                               'simple-vector)
-           "timeline" (j:obj "id" timeline-id
-                             "sceneTrack" (j:obj "scenes"
-                                                 (j:arr (j:obj "csml"
-                                                               (j:obj "tracks"
-                                                                      (j:arr (j:obj "trackIndex" 0
-                                                                                    "medias" (coerce clips 'simple-vector)))))))
-                             "trackAttributes" (j:arr (track-attributes))
-                             "captionAttributes" (caption-attributes)
-                             "gain" 1d0
-                             "legacyAttenuateAudioMix" nil
-                             "backgroundColor" (color-array (ir:canvas-background canvas)))
-           "metadata" (j:obj "AutoSaveFile" ""
-                             "CanvasZoom" (j:obj "type" "int" "value" 60)
-                             "Date" date
-                             "IsAutoSave" (j:obj "type" "bool" "value" nil)
-                             "IsStandalone" (j:obj "type" "bool" "value" t)
-                             "Language" "ENU"
-                             "ProfileName" ""
-                             "RulerGuidesX" (j:arr)
-                             "RulerGuidesY" (j:arr)
-                             "RulerShowing" (j:obj "type" "bool" "value" nil)
-                             "Title" title
-                             "audioNarrationNotes" ""
-                             "calloutStyle" "Basic"))))
+         (timeline-id (1+ n)))
+    (multiple-value-bind (plan overlays) (plan-video video sources (+ n 2))
+      (j:obj "title" title
+             "description" (ir:video-description video)
+             "author" ""
+             "targetLoudness" (d (ir:canvas-loudness canvas))
+             "shouldApplyLoudnessNormalization" (ir:canvas-normalize canvas)
+             "videoFormatFrameRate" fps
+             "audioFormatSampleRate" 44100
+             "allowSubFrameEditing" nil
+             "width" (d (ir:canvas-width canvas))
+             "height" (d (ir:canvas-height canvas))
+             "version" "9.0"
+             "editRate" tm:+edit-rate+
+             "authoringClientName" (j:obj "name" "Camtasia" "platform" "Windows"
+                                          "version" "2025.0.1")
+             "sourceBin" (coerce (loop :for source :in sources :for id :from 1
+                                       :collect (image-source-entry id source))
+                                 'simple-vector)
+             "timeline" (j:obj "id" timeline-id
+                               "sceneTrack" (j:obj "scenes"
+                                                   (j:arr (j:obj "csml"
+                                                                 (j:obj "tracks"
+                                                                        (tracks-json video sources plan overlays)))))
+                               "trackAttributes" (coerce (loop :repeat (core:plan-track-count plan)
+                                                               :collect (track-attributes))
+                                                         'simple-vector)
+                               "captionAttributes" (caption-attributes)
+                               "gain" 1d0
+                               "legacyAttenuateAudioMix" nil
+                               "backgroundColor" (color-array (ir:canvas-background canvas)))
+             "metadata" (j:obj "AutoSaveFile" ""
+                               "CanvasZoom" (j:obj "type" "int" "value" 60)
+                               "Date" date
+                               "IsAutoSave" (j:obj "type" "bool" "value" nil)
+                               "IsStandalone" (j:obj "type" "bool" "value" t)
+                               "Language" "ENU"
+                               "ProfileName" ""
+                               "RulerGuidesX" (j:arr)
+                               "RulerGuidesY" (j:arr)
+                               "RulerShowing" (j:obj "type" "bool" "value" nil)
+                               "Title" title
+                               "audioNarrationNotes" ""
+                               "calloutStyle" "Basic")))))

@@ -3,16 +3,32 @@
 Generate Camtasia 2025 projects from **cvir**, a JSON description of a video. Camtasia then only
 has to open the project and export it.
 
-## Status: slice 2
+## Status: slice 3
 
 Slice 1 compiled stills into a project that Camtasia 2025 opens and re-saves without changing
 the timeline (checked 2026-11-17). Slice 2 moved the timeline arithmetic into a typed Coalton
-core (`src/core.lisp`); the output is the same as slice 1's.
+core (`src/core.lisp`). Slice 3 added titles and transitions; it has not been opened in
+Camtasia yet.
 
-Supported: canvas size, frame rate and background colour; still images (PNG, JPEG); scenes of
-back-to-back shots; framing `fit`, `fill`, `native`, `width`, `height` or
-`{scale, x, y}`; scene `duration` and `gap`. Any other cvir 0.1 feature (narration, music,
-captions, overlays, transitions, video, motion) is **refused** with a `not supported yet`
+Supported:
+
+- canvas size, frame rate and background colour;
+- still images (PNG, JPEG) in scenes of back-to-back shots, with framing `fit`, `fill`,
+  `native`, `width`, `height` or `{scale, x, y}`, and scene `duration` and `gap`;
+- **transitions**: a shot's `transition_in` and `transition_out` (`"fade"` from or to black,
+  `{"dissolve": s}`, or `{"type": NAME, "duration": s}` with any of Camtasia 2025's 179
+  transition names), and a scene's `transition`, used across each cut between its shots that do
+  not set their own (`"fade"` there dips through black);
+- **text overlays** (`"kind": "text"`) with a plain-string `text`, a named `style`, a `position`
+  (`center`, `upper-third`, `lower-third`, `top`, `bottom`, `left`, `right`, the four corners,
+  or `{x, y}` in pixels from the centre, +y up), `start` and `duration` in seconds within the
+  scene (default: until the scene ends), and `fade_in`/`fade_out`. Overlays that overlap in time
+  go on separate tracks above the photos;
+- top-level `styles` with `font`, `size`, `weight` (regular or bold), `color`,
+  `outline {color, width}`, `align`, `box [width, height]` and `extends`.
+
+Any other cvir 0.1 feature (narration, music, captions, image and shape overlays, text runs
+with their own styles, behaviors, video, motion) is **refused** with a `not supported yet`
 error naming the JSON path. Nothing is silently dropped.
 
 The schema for the whole of cvir 0.1 is [`docs/cvir.schema.json`](docs/cvir.schema.json).

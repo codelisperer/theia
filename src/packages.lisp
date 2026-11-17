@@ -30,12 +30,16 @@
   (:documentation "The typed core, in Coalton and free of IO: resolved scenes (whole frames,
 sourceBin ids, probed pixel sizes) in, clips placed on the timeline out. The CL shell builds
 and reads its values only through the MAKE-* functions and the accessors exported here.")
-  (:export #:framing-from #:framing-scale
-           #:make-canvas #:ticks-per-frame
-           #:make-shot #:make-scene #:resolvedshot #:resolvedscene
-           #:layout
+  (:export #:framing-from #:framing-scale #:anchor-x #:anchor-y
+           #:make-canvas #:ticks-per-frame #:make-transition
+           #:make-shot #:make-overlay #:make-scene
+           #:resolvedshot #:resolvedoverlay #:resolvedscene
+           #:plan #:plan-clips #:plan-overlays #:plan-transitions #:plan-track-count
            #:clip-id #:clip-source-id #:clip-start #:clip-duration #:clip-scale #:clip-x
-           #:clip-y))
+           #:clip-y
+           #:overlay-tag #:overlay-track #:overlay-id #:overlay-start #:overlay-duration
+           #:transition-track #:transition-name #:transition-ticks #:transition-left
+           #:transition-right))
 
 (cl:defpackage #:camtasia-toolkit/ir
   (:use #:cl)
@@ -52,7 +56,15 @@ that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
            #:canvas-loudness #:canvas-normalize
            #:asset #:asset-key #:asset-src
            #:scene #:scene-id #:scene-shots #:scene-gap #:scene-duration
-           #:shot #:shot-asset #:shot-duration #:shot-framing
+           #:shot #:shot-asset #:shot-duration #:shot-framing #:shot-transition-in
+           #:shot-transition-out #:scene-transition #:scene-overlays
+           #:transition #:transition-name #:transition-seconds #:*transition-names*
+           #:video-styles
+           #:text-style #:text-style-font #:text-style-size #:text-style-color
+           #:text-style-weight #:text-style-outline-color #:text-style-outline-width
+           #:text-style-align #:text-style-box
+           #:overlay #:overlay-text #:overlay-style #:overlay-position #:overlay-start
+           #:overlay-duration #:overlay-fade-in #:overlay-fade-out #:overlay-path
            #:framing #:framing-kind #:framing-scale #:framing-x #:framing-y
            #:shot-asset-src #:shots-length #:scene-length))
 
