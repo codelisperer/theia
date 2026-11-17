@@ -1,0 +1,13 @@
+# The Ouranos commit this app is built and tested against.
+#
+# Ouranos has no releases yet (docs/versioning-and-pinning.md), so the app pins a train SHA.
+# Sync a machine: in the Ouranos checkout, `git fetch origin && git checkout <sha>`, then
+# `sbcl --dynamic-space-size 4096 --script bootstrap.lisp`.
+
+repo    https://github.com/codelisperer/ouranos
+sha     aaf33be
+date    2026-11-15
+subject Merge pull request #1248 from codelisperer/train/57
+
+# The SBCL that tree pins (scripts/versions.env).
+sbcl    2.6.9

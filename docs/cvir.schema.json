@@ -1,0 +1,289 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "cvir/0.1",
+  "title": "Camtasia Video IR (authoring form) v0.1",
+  "type": "object",
+  "required": ["cvir", "title", "canvas", "scenes"],
+  "additionalProperties": false,
+  "properties": {
+    "cvir": { "const": "0.1" },
+    "title": { "type": "string" },
+    "description": { "type": "string" },
+    "asset_root": { "type": "string", "description": "Directory that relative asset paths resolve against (default: the IR file's directory)" },
+    "canvas": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "width": { "type": "integer", "default": 1920 },
+        "height": { "type": "integer", "default": 1080 },
+        "fps": { "enum": [24, 25, 30, 50, 60], "default": 30 },
+        "background": { "$ref": "#/$defs/color", "default": "#000000" },
+        "loudness": { "type": "number", "default": -18 },
+        "normalize": { "type": "boolean", "default": true }
+      }
+    },
+    "assets": {
+      "description": "Named media. Value is a path (relative to the IR file) or a prefixed reference.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/assetRef" }
+    },
+    "styles": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/textStyle" }
+    },
+    "narration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["segments"],
+      "properties": {
+        "voice": { "$ref": "#/$defs/voice" },
+        "normalize": { "type": "boolean", "default": false },
+        "segments": { "type": "array", "items": { "$ref": "#/$defs/narrationSegment" } }
+      }
+    },
+    "music": { "type": "array", "items": { "$ref": "#/$defs/musicBed" } },
+    "captions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "source": { "type": "string", "description": "\"narration\" or \"music:<asset>\"", "default": "narration" },
+        "style": { "type": "string" },
+        "position": { "$ref": "#/$defs/position" },
+        "start": { "type": "number" },
+        "words": { "type": "array", "items": { "$ref": "#/$defs/word" }, "description": "Manual transcript (e.g. lyrics) when no TTS timing exists" }
+      }
+    },
+    "scenes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/scene" } },
+    "markers": {
+      "type": "array",
+      "items": { "type": "object", "required": ["name"], "properties": {
+        "name": { "type": "string" }, "at": { "$ref": "#/$defs/time" } }, "additionalProperties": false }
+    },
+    "export": {
+      "type": "object",
+      "properties": {
+        "preset": { "type": "string" },
+        "file": { "type": "string" },
+        "player": { "type": "boolean", "default": false }
+      }
+    }
+  },
+  "$defs": {
+    "seconds": { "type": "number", "minimum": 0 },
+    "color": { "type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$" },
+    "time": {
+      "description": "Seconds (relative to the enclosing scene unless the key is `at` at top level), or a word anchor.",
+      "oneOf": [
+        { "type": "number" },
+        { "type": "object", "additionalProperties": false, "properties": {
+            "at_word": { "type": "string" }, "segment": { "type": "string" },
+            "occurrence": { "type": "integer", "minimum": 1, "default": 1 },
+            "edge": { "enum": ["start", "end"], "default": "start" },
+            "offset": { "type": "number", "default": 0 } }, "required": ["at_word"] },
+        { "type": "object", "additionalProperties": false, "properties": {
+            "absolute": { "type": "number" } }, "required": ["absolute"] }
+      ]
+    },
+    "duration": {
+      "oneOf": [
+        { "type": "number", "exclusiveMinimum": 0 },
+        { "const": "auto" },
+        { "type": "object", "additionalProperties": false, "properties": {
+            "until_word": { "type": "string" }, "edge": { "enum": ["start", "end"], "default": "end" },
+            "offset": { "type": "number", "default": 0 } }, "required": ["until_word"] },
+        { "type": "object", "additionalProperties": false, "properties": {
+            "until": { "type": "string", "enum": ["scene_end", "narration_end", "media_end"] } }, "required": ["until"] }
+      ]
+    },
+    "assetRef": {
+      "description": "path | library:<Category>/<Name> | template:<Name> | stock:<cached name> | color:#rrggbb",
+      "oneOf": [
+        { "type": "string" },
+        { "type": "object", "additionalProperties": false, "required": ["src"], "properties": {
+            "src": { "type": "string" },
+            "in": { "$ref": "#/$defs/seconds", "description": "Default trim-in for video/audio" },
+            "note": { "type": "string" } } }
+      ]
+    },
+    "position": {
+      "oneOf": [
+        { "enum": ["center", "upper-third", "lower-third", "top", "bottom", "left", "right",
+                   "top-left", "top-right", "bottom-left", "bottom-right"] },
+        { "type": "object", "additionalProperties": false, "properties": {
+            "x": { "type": "number" }, "y": { "type": "number" },
+            "units": { "enum": ["px-from-center", "fraction"], "default": "px-from-center" } } }
+      ]
+    },
+    "framing": {
+      "oneOf": [
+        { "enum": ["fit", "fill", "native", "width", "height"] },
+        { "type": "object", "additionalProperties": false, "properties": {
+            "scale": { "type": "number", "exclusiveMinimum": 0 },
+            "x": { "type": "number", "default": 0 }, "y": { "type": "number", "default": 0 },
+            "rotation": { "type": "number", "default": 0 },
+            "crop": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4,
+                      "description": "left, top, right, bottom in source pixels" } } }
+      ]
+    },
+    "motion": {
+      "oneOf": [
+        { "type": "object", "additionalProperties": false, "required": ["kenburns"], "properties": {
+            "kenburns": { "type": "object", "required": ["from", "to"], "properties": {
+              "from": { "$ref": "#/$defs/framing" }, "to": { "$ref": "#/$defs/framing" },
+              "ease": { "enum": ["linear", "ease", "ease-in", "ease-out"], "default": "ease" } } } } },
+        { "type": "object", "additionalProperties": false, "required": ["keyframes"], "properties": {
+            "keyframes": { "type": "array", "items": { "type": "object", "required": ["t"], "properties": {
+              "t": { "type": "number" }, "d": { "type": "number", "default": 0 },
+              "framing": { "$ref": "#/$defs/framing" }, "opacity": { "type": "number" },
+              "ease": { "enum": ["linear", "ease", "ease-in", "ease-out"] } } } } } }
+      ]
+    },
+    "transition": {
+      "oneOf": [
+        { "enum": ["cut", "fade"] },
+        { "type": "object", "additionalProperties": false, "properties": {
+            "dissolve": { "type": "number", "exclusiveMinimum": 0 } }, "required": ["dissolve"] },
+        { "type": "object", "additionalProperties": false, "required": ["type"], "properties": {
+            "type": { "type": "string", "description": "Camtasia transition name, e.g. BurnThroughFade, RandomDissolve, ColorBurn, LuminanceFadeIn, Glow" },
+            "duration": { "type": "number", "default": 1.0 },
+            "params": { "type": "object" } } }
+      ]
+    },
+    "effect": {
+      "type": "object", "required": ["type"], "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "description": "DropShadow, ColorAdjustment, Vignette, RoundCorners, MotionBlur, Colorize, Glow, BlurRegion, ..." },
+        "params": { "type": "object" },
+        "start": { "type": "number" }, "duration": { "type": "number" },
+        "ramp_in": { "type": "number" }, "ramp_out": { "type": "number" }
+      }
+    },
+    "voice": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "engine": { "enum": ["audiate", "azure", "elevenlabs", "local", "file"], "default": "audiate" },
+        "id": { "type": "string" },
+        "speed": { "type": "number", "default": 1.0 },
+        "pitch": { "type": "number" },
+        "style": { "type": "string" }
+      }
+    },
+    "word": {
+      "type": "object", "required": ["w", "t0", "t1"], "additionalProperties": false,
+      "properties": { "w": { "type": "string" }, "t0": { "type": "number" }, "t1": { "type": "number" } }
+    },
+    "narrationSegment": {
+      "type": "object", "required": ["id"], "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "text": { "type": "string" },
+        "audio": { "type": "string", "description": "Existing recording; skips TTS" },
+        "voice": { "$ref": "#/$defs/voice" },
+        "gain": { "type": "number", "default": 1.0 },
+        "words": { "type": "array", "items": { "$ref": "#/$defs/word" }, "description": "Filled by the resolve stage" }
+      },
+      "anyOf": [ { "required": ["text"] }, { "required": ["audio"] } ]
+    },
+    "musicBed": {
+      "type": "object", "required": ["asset"], "additionalProperties": false,
+      "properties": {
+        "asset": { "type": "string" },
+        "start": { "$ref": "#/$defs/time" },
+        "end": { "oneOf": [ { "$ref": "#/$defs/time" }, { "const": "video_end" } ], "default": "video_end" },
+        "in": { "type": "number", "default": 0 },
+        "gain_db": { "type": "number", "default": 0 },
+        "fade_in": { "type": "number", "default": 0 },
+        "fade_out": { "type": "number", "default": 0 },
+        "duck_under_narration_db": { "type": "number", "description": "Optional; compiled to volume points" },
+        "loop": { "type": "boolean", "default": false }
+      }
+    },
+    "textStyle": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "extends": { "type": "string" },
+        "font": { "type": "string" }, "weight": { "type": "string" }, "size": { "type": "number" },
+        "color": { "$ref": "#/$defs/color" },
+        "outline": { "type": "object", "properties": { "color": { "$ref": "#/$defs/color" }, "width": { "type": "number" } } },
+        "fill": { "$ref": "#/$defs/color", "description": "Callout background fill; omit for none" },
+        "shadow": { "oneOf": [ { "type": "boolean" }, { "type": "object" } ] },
+        "align": { "enum": ["left", "center", "right"], "default": "center" },
+        "box": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "width, height px" },
+        "highlight": { "type": "object", "description": "Caption current-word style: color, outline, scale" },
+        "behavior": { "type": "string", "description": "sliding | reveal | pulsating | flyIn | fade | none" }
+      }
+    },
+    "shot": {
+      "type": "object", "required": ["asset"], "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "asset": { "type": "string", "description": "Asset name, inline path, or color:#rrggbb" },
+        "in": { "type": "number", "description": "Trim-in seconds into the media" },
+        "duration": { "$ref": "#/$defs/duration", "default": "auto" },
+        "weight": { "type": "number", "default": 1, "description": "Share of auto time" },
+        "speed": { "type": "number", "default": 1, "description": "2 = twice as fast" },
+        "framing": { "$ref": "#/$defs/framing", "default": "fill" },
+        "motion": { "$ref": "#/$defs/motion" },
+        "transition_in": { "$ref": "#/$defs/transition" },
+        "transition_out": { "$ref": "#/$defs/transition" },
+        "audio": { "enum": ["mute", "keep"], "default": "mute" },
+        "gain_db": { "type": "number", "default": 0 },
+        "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } },
+        "hotspot": { "$ref": "#/$defs/hotspot" },
+        "note": { "type": "string" }
+      }
+    },
+    "overlay": {
+      "type": "object", "required": ["kind"], "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["text", "image", "video", "pip", "arrow", "shape", "blur", "library"] },
+        "text": { "oneOf": [ { "type": "string" }, { "type": "array", "items": {
+          "oneOf": [ { "type": "string" }, { "type": "object", "required": ["t"], "properties": {
+            "t": { "type": "string" }, "style": { "type": "string" } } } ] } } ] },
+        "style": { "type": "string" },
+        "asset": { "type": "string" },
+        "library": { "type": "string", "description": "Installed library item, e.g. 'Lower Thirds/Modern 03'" },
+        "fields": { "type": "object", "additionalProperties": { "type": "string" } },
+        "shape": { "enum": ["rectangle", "rounded-rectangle", "ellipse", "highlight"] },
+        "from": { "$ref": "#/$defs/position" }, "to": { "$ref": "#/$defs/position" },
+        "color": { "$ref": "#/$defs/color" }, "thickness": { "type": "number" },
+        "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4,
+                  "description": "x, y, w, h px from canvas centre (+y up) for blur/shape" },
+        "position": { "$ref": "#/$defs/position" },
+        "framing": { "$ref": "#/$defs/framing" },
+        "start": { "$ref": "#/$defs/time", "default": 0 },
+        "duration": { "$ref": "#/$defs/duration", "default": { "until": "scene_end" } },
+        "behavior": { "type": "string" },
+        "fade_in": { "type": "number" }, "fade_out": { "type": "number" },
+        "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } },
+        "hotspot": { "$ref": "#/$defs/hotspot" },
+        "note": { "type": "string" }
+      }
+    },
+    "hotspot": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "url": { "type": "string", "format": "uri" },
+        "pause_at_end": { "type": "boolean" },
+        "jump_to_marker": { "type": "string" }
+      }
+    },
+    "scene": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "narration": { "oneOf": [ { "type": "string" }, { "type": "array", "items": { "type": "string" } } ],
+                       "description": "Narration segment id(s) spoken during this scene" },
+        "lead_in": { "type": "number", "default": 0, "description": "Seconds of visuals before narration starts" },
+        "pad": { "type": "number", "default": 0.0, "description": "Seconds after narration ends" },
+        "gap": { "type": "number", "default": 0, "description": "Black/empty seconds after the scene" },
+        "duration": { "type": "number", "description": "Fixed length; otherwise derived" },
+        "transition": { "$ref": "#/$defs/transition", "description": "Default between shots in this scene" },
+        "shots": { "type": "array", "items": { "$ref": "#/$defs/shot" } },
+        "overlays": { "type": "array", "items": { "$ref": "#/$defs/overlay" } },
+        "marker": { "type": "string" },
+        "note": { "type": "string" }
+      }
+    }
+  }
+}
