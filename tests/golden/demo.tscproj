@@ -144,16 +144,17 @@
                     "_type": "IMFile",
                     "src": 1,
                     "trackNumber": 0,
+                    "trimStartSum": 0,
                     "attributes": {
                       "ident": "wide"
                     },
                     "parameters": {
+                      "scale0": 2.0,
+                      "scale1": 2.0,
                       "geometryCrop0": 0.0,
                       "geometryCrop1": 0.0,
                       "geometryCrop2": 0.0,
-                      "geometryCrop3": 0.0,
-                      "scale0": 2.0,
-                      "scale1": 2.0
+                      "geometryCrop3": 0.0
                     },
                     "effects": [],
                     "start": 0,
@@ -161,8 +162,8 @@
                     "mediaStart": 0,
                     "mediaDuration": 1,
                     "scalar": 1,
-                    "trimStartSum": 0,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false
@@ -184,16 +185,17 @@
                     "_type": "IMFile",
                     "src": 2,
                     "trackNumber": 0,
+                    "trimStartSum": 0,
                     "attributes": {
                       "ident": "tall"
                     },
                     "parameters": {
+                      "scale0": 1.125,
+                      "scale1": 1.125,
                       "geometryCrop0": 0.0,
                       "geometryCrop1": 0.0,
                       "geometryCrop2": 0.0,
-                      "geometryCrop3": 0.0,
-                      "scale0": 1.125,
-                      "scale1": 1.125
+                      "geometryCrop3": 0.0
                     },
                     "effects": [],
                     "start": 2116800000,
@@ -201,8 +203,8 @@
                     "mediaStart": 0,
                     "mediaDuration": 1,
                     "scalar": 1,
-                    "trimStartSum": 0,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false
@@ -224,6 +226,7 @@
                     "_type": "IMFile",
                     "src": 3,
                     "trackNumber": 0,
+                    "trimStartSum": 0,
                     "attributes": {
                       "ident": "square"
                     },
@@ -233,9 +236,7 @@
                       "geometryCrop0": 0.0,
                       "geometryCrop1": 0.0,
                       "geometryCrop2": 0.0,
-                      "geometryCrop3": 0.0,
-                      "scale0": 1.0,
-                      "scale1": 1.0
+                      "geometryCrop3": 0.0
                     },
                     "effects": [],
                     "start": 4939200000,
@@ -243,8 +244,8 @@
                     "mediaStart": 0,
                     "mediaDuration": 1,
                     "scalar": 1,
-                    "trimStartSum": 0,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false
@@ -266,6 +267,7 @@
                     "_type": "IMFile",
                     "src": 1,
                     "trackNumber": 0,
+                    "trimStartSum": 0,
                     "attributes": {
                       "ident": "wide"
                     },
@@ -273,9 +275,7 @@
                       "geometryCrop0": 0.0,
                       "geometryCrop1": 0.0,
                       "geometryCrop2": 0.0,
-                      "geometryCrop3": 0.0,
-                      "scale0": 1.0,
-                      "scale1": 1.0
+                      "geometryCrop3": 0.0
                     },
                     "effects": [],
                     "start": 6350400000,
@@ -283,8 +283,8 @@
                     "mediaStart": 0,
                     "mediaDuration": 1,
                     "scalar": 1,
-                    "trimStartSum": 0,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false
@@ -321,6 +321,8 @@
                     "leftMedia": 5,
                     "rightMedia": 6,
                     "attributes": {
+                      "Offset.x": 0.0,
+                      "Offset.y": 0.0,
                       "bypass": false,
                       "reverse": false,
                       "trivial": false,
@@ -477,6 +479,7 @@
                     "mediaDuration": 1411200000,
                     "scalar": 1,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false
@@ -517,8 +520,8 @@
                       "text": "+y is up",
                       "vertical-alignment": "center",
                       "font": {
-                        "color-blue": 0.2901960784313726,
-                        "color-green": 0.8235294117647058,
+                        "color-blue": 0.290196078431373,
+                        "color-green": 0.823529411764706,
                         "color-red": 1.0,
                         "size": 48.0,
                         "tracking": 0.0,
@@ -613,6 +616,7 @@
                     "mediaDuration": 1411200000,
                     "scalar": 1,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false
@@ -653,8 +657,8 @@
                       "text": "Two lines\rof text",
                       "vertical-alignment": "center",
                       "font": {
-                        "color-blue": 0.2901960784313726,
-                        "color-green": 0.8235294117647058,
+                        "color-blue": 0.290196078431373,
+                        "color-green": 0.823529411764706,
                         "color-red": 1.0,
                         "size": 48.0,
                         "tracking": 0.0,
@@ -749,6 +753,7 @@
                     "mediaDuration": 1411200000,
                     "scalar": 1,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false
@@ -794,8 +799,8 @@
                       "text": "slice 3: titles and transitions",
                       "vertical-alignment": "center",
                       "font": {
-                        "color-blue": 0.2901960784313726,
-                        "color-green": 0.8235294117647058,
+                        "color-blue": 0.290196078431373,
+                        "color-green": 0.823529411764706,
                         "color-red": 1.0,
                         "size": 60.0,
                         "tracking": 0.0,
@@ -889,6 +894,7 @@
                     "mediaDuration": 3528000000,
                     "scalar": 1,
                     "metadata": {
+                      "audiateLinkedSession": "",
                       "clipSpeedAttribute": {
                         "type": "bool",
                         "value": false

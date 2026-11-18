@@ -44,6 +44,12 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
 - Camtasia 2025 round-trip findings (2026-11-17), to apply when video and audio arrive: clip
   durations must be whole frames, rounded down to fit the media; clip ids are numbered in track
   order; a source's `lastMod` is UTC.
+- Round trip (round 2, decision C3): we write what Camtasia 2025 writes on re-save, so a re-save
+  changes only the thumbnail, canvas zoom and title. That means every clip's metadata gets
+  `audiateLinkedSession ""`, a scale of 1 is left out, `trimStartSum` sits after `trackNumber`,
+  scale goes before crop, colour channels are rounded to 15 significant digits, and a Dissolve
+  gets `Offset.x`/`Offset.y` (`*transition-parameters*` in `tscproj.lisp`). Other transitions'
+  extra parameters aren't known yet; add them to that table when a re-save shows them.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
   `(camtasia-toolkit/tests::update-golden)`, and the golden diff is reviewed in the same commit.

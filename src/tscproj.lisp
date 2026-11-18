@@ -18,6 +18,10 @@
 ;;;; CORE:PLAN, checks what can only be checked in frames, and turns the plan into Camtasia's
 ;;;; JSON.
 ;;;;
+;;;; Round trip (round 2, 2026-11-17): the key order and the extra keys below are those Camtasia
+;;;; 2025 writes when it re-saves one of our projects, so a re-save changes only the project
+;;;; metadata (thumbnail, zoom, title).
+;;;;
 ;;;; Supported: still images back to back on track 0, scene by scene; transitions into, out of
 ;;;; and between them; text overlays as callouts on the tracks above.
 
@@ -224,8 +228,10 @@ IR overlays its tags index."
            "metadata" (j:obj "timeAdded" (source-time-added source)))))
 
 (defun clip-metadata ()
-  "The metadata object every clip carries: speed not changed, no colour label."
-  (j:obj "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
+  "The metadata object every clip carries: no Audiate session, speed not changed, no colour
+label."
+  (j:obj "audiateLinkedSession" ""
+         "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
          "colorAttribute" (j:obj "type" "color" "value" (j:arr 0 0 0 0))))
 
 (defun image-clip (clip source)
@@ -237,19 +243,22 @@ IR overlays its tags index."
            "_type" "IMFile"
            "src" (core:clip-source-id clip)
            "trackNumber" 0
+           "trimStartSum" 0
            "attributes" (j:obj "ident" (base-name (source-file-name source)))
+           ;; Camtasia leaves out a parameter at its default: no translation at the centre, no
+           ;; scale at 1.
            "parameters" (j:obj "translation0" (if (zerop x) :omit x)
                                "translation1" (if (zerop y) :omit y)
+                               "scale0" (if (= scale 1) :omit scale)
+                               "scale1" (if (= scale 1) :omit scale)
                                "geometryCrop0" 0d0 "geometryCrop1" 0d0
-                               "geometryCrop2" 0d0 "geometryCrop3" 0d0
-                               "scale0" scale "scale1" scale)
+                               "geometryCrop2" 0d0 "geometryCrop3" 0d0)
            "effects" (j:arr)
            "start" (core:clip-start clip)
            "duration" (core:clip-duration clip)
            "mediaStart" 0
            "mediaDuration" 1
            "scalar" 1
-           "trimStartSum" 0
            "metadata" (clip-metadata)
            "animationTracks" (j:obj))))
 
@@ -272,9 +281,21 @@ stores them."
                         (t (write-char c out)))
                   (incf i))))))
 
+(defun significant-15 (x)
+  "X, a rational, rounded to 15 significant decimal digits, as a double. Camtasia prints its
+doubles that way, so 74/255 is 0.290196078431373, not the shortest round-trip 0.2901960784313726."
+  (if (zerop x)
+      0d0
+      (let ((exponent (loop :with e := 0
+                            :until (and (<= (expt 10 e) (abs x)) (< (abs x) (expt 10 (1+ e))))
+                            :do (if (< (abs x) (expt 10 e)) (decf e) (incf e))
+                            :finally (return e))))
+        (let ((unit (expt 10 (- exponent 14))))
+          (d (* (round x unit) unit))))))
+
 (defun channel (rgba index)
   "Channel INDEX (0 red .. 3 alpha) of RGBA as a double from 0 to 1, as callouts store colours."
-  (d (/ (nth index rgba) 255)))
+  (significant-15 (/ (nth index rgba) 255)))
 
 (defun text-run (name end value type)
   "One textAttributes run: attribute NAME set to VALUE (of Camtasia valueType TYPE) for UTF-16
@@ -351,17 +372,26 @@ of the title Camtasia 2025 wrote when it re-saved round-1 test T2."
            "metadata" (clip-metadata)
            "animationTracks" (j:obj))))
 
+(defparameter *transition-parameters*
+  '(("Dissolve" "Offset.x" 0d0 "Offset.y" 0d0))
+  "Per-transition parameters Camtasia 2025 adds to a transition's attributes, before the common
+ones, when it saves the project (round 2: Dissolve gains Offset.x/y; Fade, FadeThroughBlack and
+Glow gain nothing). A name missing here is written with the common attributes only.")
+
 (defun transition-json (transition)
   "The JSON for TRANSITION, a core PlacedTransition. Only rightMedia is a fade in, only leftMedia a
 fade out, both a transition across the cut between them."
   (let ((left (core:transition-left transition))
-        (right (core:transition-right transition)))
-    (j:obj "name" (core:transition-name transition)
+        (right (core:transition-right transition))
+        (name (core:transition-name transition)))
+    (j:obj "name" name
            "duration" (core:transition-ticks transition)
            "leftMedia" (if (zerop left) :omit left)
            "rightMedia" (if (zerop right) :omit right)
-           "attributes" (j:obj "bypass" nil "reverse" nil "trivial" nil
-                               "useAudioPreRoll" t "useVisualPreRoll" t))))
+           "attributes" (apply #'j:obj
+                               (append (rest (assoc name *transition-parameters* :test #'string=))
+                                       (list "bypass" nil "reverse" nil "trivial" nil
+                                             "useAudioPreRoll" t "useVisualPreRoll" t))))))
 
 (defun track-attributes ()
   "One timeline.trackAttributes entry: an unnamed, unlocked, audible, visible track."

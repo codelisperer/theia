@@ -96,3 +96,30 @@
   (let ((text (j:to-json-string (tsc:compile-project (ir:parse-cvir (cvir "{\"duration\":1}")) '()))))
     (is (< (search "\"title\"" text) (search "\"editRate\"" text)
            (search "\"sourceBin\"" text) (search "\"timeline\"" text) (search "\"metadata\"" text)))))
+
+(defun keys-in-order (object)
+  "OBJECT's keys in the order they appear in the JSON text (SBCL hash tables iterate in insertion
+order, and jzon inserts in document order)."
+  (loop :for key :being :the :hash-keys :of object :collect key))
+
+(test written-the-way-camtasia-saves-it
+  ;; Round 2 (2026-11-17): what Camtasia 2025 changed when it re-saved our demo, now written by us.
+  (let* ((p (compile-json (cvir "{\"transition\":{\"dissolve\":0.5},
+                                  \"shots\":[{\"asset\":\"a\",\"duration\":1,\"framing\":\"native\"},
+                                             {\"asset\":\"a\",\"duration\":1}]}")
+                          (list (src "a.png" 960 540 "a.png"))))
+         (track (jpath p "timeline" "sceneTrack" "scenes" 0 "csml" "tracks" 0))
+         (native (jpath track "medias" 0))
+         (filled (jpath track "medias" 1)))
+    (is (null (nth-value 1 (gethash "scale0" (gethash "parameters" native))))
+        "a scale of 1 is left out")
+    (is (= 2d0 (jpath filled "parameters" "scale0")))
+    (is (equal "scale0" (first (keys-in-order (gethash "parameters" filled))))
+        "scale comes before the crop keys")
+    (is (equal "trimStartSum" (nth 4 (keys-in-order native)))
+        "trimStartSum follows trackNumber")
+    (is (equal "" (jpath native "metadata" "audiateLinkedSession")))
+    (is (= 0d0 (jpath track "transitions" 0 "attributes" "Offset.x")))
+    (is (equal '("Offset.x" "Offset.y" "bypass")
+               (subseq (keys-in-order (jpath track "transitions" 0 "attributes")) 0 3))
+        "a Dissolve's Offset comes before the common attributes")))
