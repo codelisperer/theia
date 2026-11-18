@@ -193,14 +193,15 @@ every supported frame rate divides exactly (the shell checks FPS with tm:support
   ;; One overlay after resolution. TAG is the shell's own number for it, handed back on the
   ;; placed overlay so the shell can find the text and style again. START is frames after its
   ;; scene starts. FRAMES is its length, unless UNTIL-END, in which case it lasts until the
-  ;; scene ends. FADE-IN and FADE-OUT are frames, 0 for none.
+  ;; scene ends. FADE-IN and FADE-OUT are frames, 0 for none. IDS is how many clip ids it
+  ;; takes: 1 for a single callout, 1 + n for a Group of n callouts (the group's id first).
   (define-type ResolvedOverlay
-    (ResolvedOverlay Integer Integer Integer Boolean Integer Integer))
+    (ResolvedOverlay Integer Integer Integer Boolean Integer Integer Integer))
 
-  (declare make-overlay (Integer * Integer * Integer * Boolean * Integer * Integer
+  (declare make-overlay (Integer * Integer * Integer * Boolean * Integer * Integer * Integer
                          -> ResolvedOverlay))
-  (define (make-overlay tag start frames until-end fade-in fade-out)
-    (ResolvedOverlay tag start frames until-end fade-in fade-out))
+  (define (make-overlay tag start frames until-end fade-in fade-out ids)
+    (ResolvedOverlay tag start frames until-end fade-in fade-out ids))
 
   ;; One narration segment spoken in a scene: the shell's tag for it and its length in frames
   ;; (the audio's length, rounded down to a whole frame).
@@ -607,15 +608,21 @@ longer than its media lasts."
   ;; Overlays: timing, track packing, ids and fades
 
   ;; An overlay with its absolute frames worked out: tag, start frame, length in frames, and
-  ;; its fades in frames.
+  ;; its fades in frames, and how many ids it takes.
   (define-type Timed
-    (Timed Integer Integer Integer Integer Integer))
+    (Timed Integer Integer Integer Integer Integer Integer))
 
   (declare timed-start (Timed -> Integer))
-  (define (timed-start x) (match x ((Timed _ s _ _ _) s)))
+  (define (timed-start x) (match x ((Timed _ s _ _ _ _) s)))
 
   (declare timed-end (Timed -> Integer))
-  (define (timed-end x) (match x ((Timed _ s n _ _) (+ s n))))
+  (define (timed-end x) (match x ((Timed _ s n _ _ _) (+ s n))))
+
+  (declare timed-ids (Timed -> Integer))
+  (define (timed-ids x) (match x ((Timed _ _ _ _ _ ids) ids)))
+
+  (declare ids-of ((List Timed) -> Integer))
+  (define (ids-of items) (fold + 0 (map timed-ids items)))
 
   (declare time-overlays ((List (Tuple ResolvedScene Integer)) -> (List Timed)))
   (define (time-overlays scenes)
@@ -628,10 +635,10 @@ frames, in document order."
           (let ((scene-length (scene-frames scene)))
             (map (fn (o)
                    (match o
-                     ((ResolvedOverlay tag start frames until-end fade-in fade-out)
+                     ((ResolvedOverlay tag start frames until-end fade-in fade-out ids)
                       (Timed tag (+ start-frame start)
                              (if until-end (- scene-length start) frames)
-                             fade-in fade-out))))
+                             fade-in fade-out ids))))
                  (.sc-overlays scene))))))
      scenes))
 
@@ -692,7 +699,7 @@ numbered from ID in track order, and their fades."
         (let ((items (on-track track assigned))
               (placed (number-items canvas (+ base track) items id))
               (rest (number-tracks canvas base assigned (+ track 1) last-track
-                                   (+ id (item-count items)))))
+                                   (+ id (ids-of items)))))
           (Tuple (lst:append (fst placed) (fst rest))
                  (lst:append (snd placed) (snd rest))))))
 
@@ -703,7 +710,7 @@ numbered from ID in track order, and their fades."
       ((Nil) (Tuple Nil Nil))
       ((Cons item rest)
        (match item
-         ((Timed tag start frames fade-in fade-out)
+         ((Timed tag start frames fade-in fade-out ids)
           (let ((overlay (PlacedOverlay tag track id (frame-ticks canvas start)
                                         (frame-ticks canvas frames)))
                 (fades (lst:append (edge canvas track (make-transition (fade-name fade-in) fade-in)
@@ -711,7 +718,7 @@ numbered from ID in track order, and their fades."
                                    (edge canvas track (make-transition (fade-name fade-out)
                                                                        fade-out)
                                          id 0)))
-                (more (number-items canvas track rest (+ id 1))))
+                (more (number-items canvas track rest (+ id ids))))
             (Tuple (Cons overlay (fst more))
                    (lst:append fades (snd more)))))))))
 
@@ -719,6 +726,105 @@ numbered from ID in track order, and their fades."
   (define (fade-name frames)
     "Camtasia's plain Fade for an overlay fade of FRAMES, or no transition when FRAMES is 0."
     (if (> frames 0) "Fade" ""))
+
+  ;; ------------------------------------------------------------------------------------------
+  ;; Tree layout
+  ;;
+  ;; A binary tree given as, for each node in order, its parent's index (-1 for the root,
+  ;; which is node 0) and its side (0 left, 1 right). Each node's column is its place in an
+  ;; in-order walk and its row is its depth, so a left child is always left of its parent, a
+  ;; right child right of it, and no two nodes share a column: the layout never overlaps, and a
+  ;; node keeps its place while the rest of the tree appears around it.
+
+  (declare child-of ((List (Tuple Integer (Tuple Integer Integer))) * Integer * Integer
+                     -> (Optional Integer)))
+  (define (child-of nodes parent side)
+    (map fst (lst:find (fn (node) (== (snd node) (Tuple parent side))) nodes)))
+
+  (declare in-order ((List (Tuple Integer (Tuple Integer Integer))) * Integer -> (List Integer)))
+  (define (in-order nodes node)
+    "The indices of NODE's subtree, left to right."
+    (let ((walk (fn (side)
+                  (match (child-of nodes node side)
+                    ((Some child) (in-order nodes child))
+                    ((None) Nil)))))
+      (lst:append (walk 0) (Cons node (walk 1)))))
+
+  (declare index-of (Integer * (List Integer) * Integer -> Integer))
+  (define (index-of x xs i)
+    (match xs
+      ((Nil) -1)
+      ((Cons y rest) (if (== x y) i (index-of x rest (+ i 1))))))
+
+  (declare element-at (Integer * (List Integer) -> Integer))
+  (define (element-at i xs)
+    "Element I of XS, or -1 past its end."
+    (match xs
+      ((Nil) -1)
+      ((Cons x rest) (if (== i 0) x (element-at (- i 1) rest)))))
+
+  (declare depth-of ((List Integer) * Integer -> Integer))
+  (define (depth-of parents node)
+    (let ((parent (element-at node parents)))
+      (if (< parent 0) 0 (+ 1 (depth-of parents parent)))))
+
+  (declare indices-from (Integer * (List :a) -> (List Integer)))
+  (define (indices-from i xs)
+    (match xs
+      ((Nil) Nil)
+      ((Cons _ rest) (Cons i (indices-from (+ i 1) rest)))))
+
+  (declare indices ((List :a) -> (List Integer)))
+  (define (indices xs)
+    "0, 1, ... one for each element of XS."
+    (indices-from 0 xs))
+
+  (declare numbered ((List Integer) * (List Integer) -> (List (Tuple Integer (Tuple Integer Integer)))))
+  (define (numbered parents sides)
+    (lst:zip (indices parents) (lst:zip parents sides)))
+
+  (declare tree-columns ((List Integer) * (List Integer) -> (List Integer)))
+  (define (tree-columns parents sides)
+    "For each node, its column (0 at the left) and then its row (0 at the top), flattened:
+column 0, row 0, column 1, row 1, ... PARENTS and SIDES are as described above."
+    (let ((order (in-order (numbered parents sides) 0)))
+      (lst:concatMap (fn (i) (make-list (index-of i order 0) (depth-of parents i)))
+                     (indices parents))))
+
+  (declare spread (Integer * Integer * F64 -> F64))
+  (define (spread i n size)
+    "Where item I of N evenly spaced items sits across SIZE, from -SIZE/2 to SIZE/2 (0 alone)."
+    (if (<= n 1)
+        0.0d0
+        (/ (* size (fromInt (- (* 2 i) (- n 1)))) (fromInt (* 2 (- n 1))))))
+
+  (declare tree-positions ((List Integer) * (List Integer) * F64 * F64 -> (List F64)))
+  (define (tree-positions parents sides width height)
+    "For each node, the x and then the y (+y up) of its centre from the centre of a WIDTH by
+HEIGHT area, flattened: x0, y0, x1, y1, ... Columns spread evenly across the width, rows down
+the height, root at the top."
+    (let ((cells (tree-columns parents sides))
+          (columns (evens cells))
+          (rows (odds cells))
+          (n (item-count parents))
+          (m (+ 1 (fold max 0 rows))))
+      (lst:concatMap (fn (cell)
+                       (make-list (spread (fst cell) n width)
+                                  (- 0.0d0 (spread (snd cell) m height))))
+                     (lst:zip columns rows))))
+
+  (declare evens ((List :a) -> (List :a)))
+  (define (evens xs)
+    (match xs
+      ((Cons x (Cons _ rest)) (Cons x (evens rest)))
+      ((Cons x (Nil)) (make-list x))
+      ((Nil) Nil)))
+
+  (declare odds ((List :a) -> (List :a)))
+  (define (odds xs)
+    (match xs
+      ((Cons _ rest) (evens rest))
+      ((Nil) Nil)))
 
   ;; ------------------------------------------------------------------------------------------
   ;; The whole plan
@@ -762,7 +868,7 @@ numbers them, and the transitions sit at their clip edges."
           (music-spans (fold (fn (sorted m) (insert-span (music-span (total-frames scenes) m) sorted))
                              Nil music))
           (music-clips (number-spans canvas "music" music-track music-spans
-                                     (+ overlays-id (item-count (fst overlays))))))
+                                     (+ overlays-id (ids-of (map snd assigned))))))
       (Timeline clips
                 (fst overlays)
                 (lst:append shot-transitions (snd overlays))

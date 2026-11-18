@@ -33,6 +33,7 @@ and reads its values only through the MAKE-* functions and the accessors exporte
   (:export #:framing-from #:framing-scale #:anchor-x #:anchor-y
            #:make-canvas #:ticks-per-frame #:make-transition
            #:make-shot #:make-fixed-length #:make-auto-length #:make-overlay #:make-voice
+           #:tree-columns #:tree-positions
            #:make-scene #:make-music
            #:resolvedshot #:resolvedoverlay #:resolvedvoice #:resolvedscene #:resolvedmusic
            #:plan #:plan-clips #:plan-overlays #:plan-transitions #:plan-audio #:plan-track-count
@@ -80,6 +81,16 @@ that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
            #:text-style-align #:text-style-box
            #:overlay #:overlay-text #:overlay-style #:overlay-position #:overlay-start
            #:overlay-duration #:overlay-fade-in #:overlay-fade-out #:overlay-path
+           #:overlay-kind #:overlay-spec
+           #:shape-spec #:shape-spec-shape #:shape-spec-rect #:shape-spec-fill
+           #:shape-spec-outline-color #:shape-spec-outline-width #:shape-spec-label-style
+           #:line-spec #:line-spec-from #:line-spec-to #:line-spec-color #:line-spec-thickness
+           #:tree-node #:tree-node-id #:tree-node-label #:tree-node-parent #:tree-node-side
+           #:tree-node-at #:tree-node-path
+           #:tree-spec #:tree-spec-nodes #:tree-spec-rect #:tree-spec-node-size
+           #:tree-spec-node-fill #:tree-spec-node-outline-color #:tree-spec-node-outline-width
+           #:tree-spec-edge-color #:tree-spec-edge-thickness #:tree-spec-every
+           #:tree-spec-label-style #:*default-text-style* #:merge-styles #:make-text-style
            #:framing #:make-framing #:framing-kind #:framing-scale #:framing-x #:framing-y
            #:shot-asset-src #:shots-length #:scene-length))
 

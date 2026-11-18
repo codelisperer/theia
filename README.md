@@ -6,7 +6,7 @@ visible. (Until 2026-11-18 it was called camtasia-toolkit.)
 Generate Camtasia 2025 or Camtasia Editor (2027) projects from **cvir**, a JSON description of a video. Camtasia then only
 has to open the project and export it.
 
-## Status: slice 4 (video, sound, narration), not yet checked in Camtasia
+## Status: slice 5 (shapes, lines and trees), not yet checked in Camtasia
 
 Slice 1 compiled stills into a project that Camtasia 2025 opens and re-saves without changing
 the timeline (checked 2026-11-17). Slice 2 moved the timeline arithmetic into a typed Coalton
@@ -15,7 +15,8 @@ core (`src/core.lisp`). Slice 3 added titles and transitions (checked in Camtasi
 re-save changes only the thumbnail, the canvas zoom and the title (round 3, 2026-11-17), and the
 same holds for Camtasia Editor projects (`"target": "camtasia-editor"`, round 4, 2026-11-18).
 Slice 4 added video, sound, narration spoken by Audiate, and music; round 5 checks it in
-Camtasia.
+Camtasia. Slice 5 added shapes, lines and binary trees that Theia lays out itself; round 7
+checks them.
 
 Supported:
 
@@ -45,10 +46,22 @@ Supported:
   lasts as long as that takes. Narration goes on the bottom track. Text is spoken by Audiate's
   headless command line and cached under `~/.theia/cache/tts/`, so a rebuild costs no quota;
 - **music**: top-level `music` beds (WAV) with `start`, `end` (default: the end of the video),
-  `in`, `gain_db`, `fade_in` and `fade_out`, on the top track.
+  `in`, `gain_db`, `fade_in` and `fade_out`, on the top track;
+- **shapes** (`"kind": "shape"`): an `ellipse`, `rectangle` or `triangle` filling `rect`
+  `[x, y, width, height]` (the centre from canvas centre, +y up), with a fill `color`, an
+  `outline {color, width}` and optional `text` in a `style` (unstyled text is sized to the
+  shape);
+- **lines** (`"kind": "line"`) `from` `[x, y]` `to` `[x, y]`, with `color` and `thickness`;
+- **binary trees** (`"kind": "tree"`): `nodes` listed in the order they appear, each with an
+  `id`, an optional `label`, and the `parent` and `side` (`left` or `right`) it hangs from.
+  Theia lays the tree out in its `rect` (default: most of the canvas), so no two nodes overlap
+  and a node keeps its place as the tree grows, and reveals one node and its edge every `every`
+  seconds (default 1; a node's own `at` overrides it). `node {size, color, outline}`,
+  `edge {color, thickness}` and a label `style` set the look. A tree is one Group clip on the
+  timeline, with a track per edge, circle and label inside it.
 
-Any other cvir 0.1 feature (captions, word anchors, music ducking and looping, MP3, image and
-shape overlays, text runs with their own styles, behaviors, motion, speed) is **refused** with a
+Any other cvir 0.1 feature (captions, word anchors, music ducking and looping, MP3, image
+overlays, arrows, rounded rectangles, text runs with their own styles, behaviors, motion, speed) is **refused** with a
 `not supported yet` error naming the JSON path. Nothing is silently dropped.
 
 The schema for the whole of cvir 0.1 is [`docs/cvir.schema.json`](docs/cvir.schema.json).

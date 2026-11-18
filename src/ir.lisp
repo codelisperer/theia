@@ -159,11 +159,63 @@ WEIGHT is 400 or 700; ALIGN is \"left\", \"center\" or \"right\"; BOX is (width 
   (font nil) (size nil) (color nil) (weight nil) (outline-color nil) (outline-width nil)
   (align nil) (box nil))
 
+(defstruct shape-spec
+  "What a shape overlay draws. SHAPE is :ELLIPSE, :RECTANGLE or :TRIANGLE. RECT is (x y width
+height) in pixels, x and y the shape's centre from canvas centre, +y up. FILL is RGBA;
+OUTLINE-COLOR is RGBA and OUTLINE-WIDTH pixels, 0 for no outline. LABEL-STYLE is the style of
+the overlay's text, or NIL to size the text to the shape."
+  (shape :ellipse :type (member :ellipse :rectangle :triangle))
+  (rect '(0 0 100 100) :type list)
+  (fill '(52 120 220 255) :type list)
+  (outline-color '(255 255 255 255) :type list)
+  (outline-width 0 :type real)
+  (label-style nil :type (or null text-style)))
+
+(defstruct line-spec
+  "A straight line FROM a point TO another, each (X . Y) in pixels from canvas centre, +y up,
+THICKNESS pixels wide."
+  (from '(0 . 0) :type cons)
+  (to '(0 . 0) :type cons)
+  (color '(255 255 255 255) :type list)
+  (thickness 6 :type real))
+
+(defstruct tree-node
+  "One node of a tree overlay. PARENT is the parent's id, or NIL for the root; SIDE is :LEFT or
+:RIGHT of its parent. AT is seconds after the overlay starts when it appears, or NIL to follow
+the overlay's rhythm. PATH is where it sits in the document."
+  (id "" :type string)
+  (label "" :type string)
+  (parent nil :type (or null string))
+  (side nil :type (member nil :left :right))
+  (at nil :type (or null real))
+  (path "" :type string))
+
+(defstruct tree-spec
+  "A binary tree that Theia lays out. NODES are TREE-NODEs in the order they appear, each after
+its parent. RECT is (x y width height), the area the tree fills, its centre from canvas centre,
+or NIL for most of the canvas. NODE-SIZE is the circles' diameter in pixels, or NIL to fit them to RECT. EVERY is the seconds
+between one node appearing and the next (0: all at once). LABEL-STYLE is the style of the node
+labels, or NIL to size them to the circles."
+  (nodes '() :type list)
+  (rect nil :type list)
+  (node-size nil :type (or null real))
+  (node-fill '(52 120 220 255) :type list)
+  (node-outline-color '(255 255 255 255) :type list)
+  (node-outline-width 4 :type real)
+  (edge-color '(217 217 217 255) :type list)
+  (edge-thickness 6 :type real)
+  (every 1 :type real)
+  (label-style nil :type (or null text-style)))
+
 (defstruct overlay
-  "A text overlay. START is seconds after its scene starts. DURATION is seconds, or :SCENE-END
-to last until the scene ends. POSITION is a named anchor keyword or a (X . Y) pair of pixels from
-canvas centre, +Y up. FADE-IN and FADE-OUT are seconds, 0 for none. PATH is where it sits in the
-document, for error messages about it that can only be found after layout."
+  "An overlay. KIND is :TEXT, :SHAPE, :LINE or :TREE, and SPEC holds what a shape, line or tree
+draws (a SHAPE-SPEC, LINE-SPEC or TREE-SPEC; NIL for text). TEXT is a text overlay's text or a
+shape's label (\"\" for none). START is seconds after its scene starts. DURATION is seconds, or
+:SCENE-END to last until the scene ends. POSITION is a named anchor keyword or a (X . Y) pair of
+pixels from canvas centre, +Y up. FADE-IN and FADE-OUT are seconds, 0 for none. PATH is where
+it sits in the document, for error messages about it that can only be found after layout."
+  (kind :text :type (member :text :shape :line :tree))
+  (spec nil)
   (text "" :type string)
   (style (make-text-style) :type text-style)
   (position :center)
@@ -305,9 +357,17 @@ camtasia-editor is the product name of Camtasia 2027 (version 27).")
 (defparameter *overlay-keys*
   '("kind" "text" "style" "asset" "library" "fields" "shape" "from" "to" "color" "thickness"
     "rect" "position" "framing" "start" "duration" "behavior" "fade_in" "fade_out" "effects"
-    "hotspot" "note"))
+    "hotspot" "note"
+    ;; Theia additions to cvir 0.1, for shape, line and tree overlays.
+    "outline" "nodes" "node" "edge" "every"))
 (defparameter *overlay-supported*
-  '("kind" "text" "style" "position" "start" "duration" "fade_in" "fade_out" "note"))
+  '(("text" "kind" "text" "style" "position" "start" "duration" "fade_in" "fade_out" "note")
+    ("shape" "kind" "shape" "rect" "color" "outline" "text" "style" "start" "duration" "fade_in"
+     "fade_out" "note")
+    ("line" "kind" "from" "to" "color" "thickness" "start" "duration" "fade_in" "fade_out" "note")
+    ("tree" "kind" "nodes" "rect" "node" "edge" "every" "style" "start" "duration" "fade_in"
+     "fade_out" "note"))
+  "For each overlay kind this compiler draws, the keys it supports.")
 
 (defparameter *style-keys*
   '("extends" "font" "weight" "size" "color" "outline" "fill" "shadow" "align" "box" "highlight"
@@ -572,28 +632,183 @@ followed and the defaults filled in."
         (t (unsupported path "~A; give the seconds or {\"until\": \"scene_end\"}"
                         (describe-json duration)))))
 
-(defun parse-overlay (object path styles fps)
-  (check-shape object :object path)
-  (let ((kind (field object "kind" path :type :string :required t)))
-    (unless (member kind '("text" "image" "video" "pip" "arrow" "shape" "blur" "library")
-                    :test #'string=)
-      (fail (path-key path "kind") "unknown overlay kind ~S" kind))
-    (unless (string= kind "text") (unsupported (path-key path "kind") "~A overlays" kind)))
-  (check-keys object path :allowed *overlay-keys* :supported *overlay-supported*)
-  (let ((text (field object "text" path :required t))
-        (style-name (field object "style" path :type :string))
-        (start (field object "start" path :default 0)))
-    (cond ((json-array-p text) (unsupported (path-key path "text") "text runs with their own styles"))
+(defun style-named (name styles path)
+  "The resolved style called NAME, or a CVIR-ERROR at PATH."
+  (or (cdr (assoc name styles :test #'string=))
+      (fail path "no style named ~S" name)))
+
+(defun parse-point (value path)
+  "[x, y] in pixels from canvas centre, +y up, as (X . Y)."
+  (unless (and (json-array-p value) (= (length value) 2) (every #'realp value))
+    (fail path "expected [x, y] in pixels from canvas centre, got ~A" (describe-json value)))
+  (cons (aref value 0) (aref value 1)))
+
+(defun parse-rect (value path)
+  "[x, y, width, height] as a list: a centre from canvas centre (+y up), then a positive size."
+  (unless (and (json-array-p value) (= (length value) 4) (every #'realp value)
+               (plusp (aref value 2)) (plusp (aref value 3)))
+    (fail path "expected [x, y, width, height] in pixels: the centre from canvas centre, then a positive size; got ~A"
+          (describe-json value)))
+  (coerce value 'list))
+
+(defun parse-outline (value path)
+  "An {\"color\", \"width\"} outline as two values, the RGBA colour and the width, each NIL when
+missing."
+  (check-shape value :object path)
+  (check-keys value path :allowed '("color" "width") :supported '("color" "width"))
+  (values (let ((c (gethash "color" value))) (and c (parse-color c (path-key path "color"))))
+          (let ((w (field value "width" path :type :number)))
+            (and w (non-negative-number w (path-key path "width"))))))
+
+(defun parse-pixels (object key path default)
+  "The positive number of pixels at KEY of OBJECT, or DEFAULT when it is missing."
+  (let ((value (field object key path :type :number :default default)))
+    (unless (plusp value) (fail (path-key path key) "expected a positive number of pixels"))
+    value))
+
+(defun parse-overlay-text (object path &key required)
+  "The overlay's text: a non-empty string, or \"\" when it has none and none is REQUIRED."
+  (multiple-value-bind (text present) (gethash "text" object)
+    (cond ((not present) (if required (fail path "missing required key ~S" "text") ""))
+          ((json-array-p text) (unsupported (path-key path "text") "text runs with their own styles"))
           ((not (stringp text)) (fail (path-key path "text") "expected a string, got ~A"
                                       (describe-json text)))
-          ((string= text "") (fail (path-key path "text") "must not be empty")))
+          ((string= text "") (fail (path-key path "text") "must not be empty"))
+          (t text))))
+
+(defun parse-shape (object path styles)
+  (let ((shape (field object "shape" path :type :string :required t))
+        (style (field object "style" path :type :string)))
+    (unless (member shape '("rectangle" "rounded-rectangle" "ellipse" "highlight" "triangle")
+                    :test #'string=)
+      (fail (path-key path "shape") "unknown shape ~S; use ellipse, rectangle or triangle" shape))
+    (unless (member shape '("rectangle" "ellipse" "triangle") :test #'string=)
+      (unsupported (path-key path "shape") "~A shapes" shape))
+    (multiple-value-bind (outline-color outline-width)
+        (if (gethash "outline" object)
+            (parse-outline (gethash "outline" object) (path-key path "outline"))
+            (values nil nil))
+      (make-shape-spec
+       :shape (intern (string-upcase shape) :keyword)
+       :rect (parse-rect (field object "rect" path :required t) (path-key path "rect"))
+       :fill (parse-color (field object "color" path :default "#3478dc") (path-key path "color"))
+       :outline-color (or outline-color '(255 255 255 255))
+       :outline-width (or outline-width (if outline-color 4 0))
+       :label-style (and style (style-named style styles (path-key path "style")))))))
+
+(defun parse-line (object path)
+  (make-line-spec :from (parse-point (field object "from" path :required t) (path-key path "from"))
+                  :to (parse-point (field object "to" path :required t) (path-key path "to"))
+                  :color (parse-color (field object "color" path :default "#ffffff")
+                                      (path-key path "color"))
+                  :thickness (parse-pixels object "thickness" path 6)))
+
+(defun node-id-string (value path what)
+  "A node id written as a string or a whole number, as a string."
+  (cond ((and (stringp value) (string/= value "")) value)
+        ((integerp value) (princ-to-string value))
+        (t (fail path "expected ~A (a non-empty string or a whole number), got ~A" what
+                 (describe-json value)))))
+
+(defun parse-tree-node (object path earlier)
+  "One tree node. EARLIER holds the nodes listed before it: its parent must be one of them, and
+that parent must not already have a child on the same side."
+  (check-shape object :object path)
+  (check-keys object path :allowed '("id" "label" "parent" "side" "at" "note")
+                          :supported '("id" "label" "parent" "side" "at" "note"))
+  (let* ((id (node-id-string (field object "id" path :required t) (path-key path "id") "a node id"))
+         (raw-parent (gethash "parent" object 'null))
+         (parent (if (eq raw-parent 'null)
+                     nil
+                     (node-id-string raw-parent (path-key path "parent") "a node id or null")))
+         (side-name (field object "side" path :type :string))
+         (side (cond ((null side-name) nil)
+                     ((string= side-name "left") :left)
+                     ((string= side-name "right") :right)
+                     (t (fail (path-key path "side") "expected left or right, got ~S" side-name))))
+         (at (field object "at" path :type :number)))
+    (when (find id earlier :key #'tree-node-id :test #'string=)
+      (fail (path-key path "id") "a second node with id ~S" id))
+    (cond ((null parent)
+           (when side (fail (path-key path "side") "the root has no side"))
+           (when earlier (fail (path-key path "parent") "only the first node is the root; give this one a parent")))
+          ((null earlier) (fail (path-key path "parent") "the first node is the root; it has no parent"))
+          ((not (find parent earlier :key #'tree-node-id :test #'string=))
+           (fail (path-key path "parent") "no earlier node with id ~S; list each parent before its children"
+                 parent))
+          ((null side) (fail path "a node with a parent needs \"side\": \"left\" or \"right\""))
+          ((find-if (lambda (node) (and (equal (tree-node-parent node) parent)
+                                        (eq (tree-node-side node) side)))
+                    earlier)
+           (fail (path-key path "side") "node ~S already has a ~(~A~) child" parent side)))
+    (when at (non-negative-number at (path-key path "at")))
+    (make-tree-node :id id
+                    :label (let ((label (field object "label" path :type :string :default id)))
+                             (when (string= label "") (fail (path-key path "label") "must not be empty"))
+                             label)
+                    :parent parent :side side :at at :path path)))
+
+(defun parse-tree (object path styles)
+  (let* ((nodes-path (path-key path "nodes"))
+         (nodes (let ((earlier '()))
+                  (loop :for value :across (field object "nodes" path :type :array :required t)
+                        :for i :from 0
+                        :do (push (parse-tree-node value (path-index nodes-path i) (reverse earlier))
+                                  earlier)
+                        :finally (return (reverse earlier)))))
+         (node-path (path-key path "node"))
+         (edge-path (path-key path "edge"))
+         (node (field object "node" path :type :object))
+         (edge (field object "edge" path :type :object))
+         (style (field object "style" path :type :string)))
+    (when (null nodes) (fail nodes-path "a tree needs at least one node"))
+    (when node
+      (check-keys node node-path :allowed '("size" "color" "outline") :supported '("size" "color" "outline")))
+    (when edge
+      (check-keys edge edge-path :allowed '("color" "thickness") :supported '("color" "thickness")))
+    (multiple-value-bind (outline-color outline-width)
+        (if (and node (gethash "outline" node))
+            (parse-outline (gethash "outline" node) (path-key node-path "outline"))
+            (values nil nil))
+      (make-tree-spec
+       :nodes nodes
+       :rect (let ((rect (gethash "rect" object))) (and rect (parse-rect rect (path-key path "rect"))))
+       :node-size (and node (gethash "size" node) (parse-pixels node "size" node-path 1))
+       :node-fill (parse-color (or (and node (gethash "color" node)) "#3478dc") (path-key node-path "color"))
+       :node-outline-color (or outline-color '(255 255 255 255))
+       :node-outline-width (or outline-width 4)
+       :edge-color (parse-color (or (and edge (gethash "color" edge)) "#d9d9d9") (path-key edge-path "color"))
+       :edge-thickness (if edge (parse-pixels edge "thickness" edge-path 6) 6)
+       :every (non-negative-number (field object "every" path :type :number :default 1)
+                                   (path-key path "every"))
+       :label-style (and style (style-named style styles (path-key path "style")))))))
+
+(defun parse-overlay (object path styles fps)
+  (check-shape object :object path)
+  (let* ((name (field object "kind" path :type :string :required t))
+         (supported (rest (assoc name *overlay-supported* :test #'string=))))
+    (unless (member name '("text" "image" "video" "pip" "arrow" "shape" "blur" "library" "line" "tree")
+                    :test #'string=)
+      (fail (path-key path "kind") "unknown overlay kind ~S" name))
+    (unless supported (unsupported (path-key path "kind") "~A overlays" name))
+    (check-keys object path :allowed *overlay-keys* :supported supported))
+  (let* ((kind (intern (string-upcase (gethash "kind" object)) :keyword))
+         (style-name (field object "style" path :type :string))
+         (start (field object "start" path :default 0)))
     (when (hash-table-p start) (unsupported (path-key path "start") "word anchors and absolute times"))
     (non-negative-number start (path-key path "start"))
     (make-overlay
-     :text text
-     :style (if style-name
-                (or (cdr (assoc style-name styles :test #'string=))
-                    (fail (path-key path "style") "no style named ~S" style-name))
+     :kind kind
+     :spec (ecase kind
+             (:text nil)
+             (:shape (parse-shape object path styles))
+             (:line (parse-line object path))
+             (:tree (parse-tree object path styles)))
+     :text (if (member kind '(:text :shape))
+               (parse-overlay-text object path :required (eq kind :text))
+               "")
+     :style (if (and style-name (eq kind :text))
+                (style-named style-name styles (path-key path "style"))
                 *default-text-style*)
      :position (parse-position (gethash "position" object) (path-key path "position"))
      :start start

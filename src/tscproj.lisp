@@ -194,6 +194,15 @@ the shot asks of media that cannot give it."
                     (if video-p (tm:seconds->frames (ir:shot-in shot) fps) 0)
                     (and video-p keep))))
 
+(defun overlay-ids (overlay)
+  "How many clip ids OVERLAY takes. Text, a line or a shape without text is one callout. A
+shape with text is a Group of the shape and its label (3 ids). A tree of n nodes is a Group of
+n - 1 edges, n circles and n labels (3n ids)."
+  (ecase (ir:overlay-kind overlay)
+    ((:text :line) 1)
+    (:shape (if (string= (ir:overlay-text overlay) "") 1 3))
+    (:tree (* 3 (length (ir:tree-spec-nodes (ir:overlay-spec overlay)))))))
+
 (defun resolve-overlay (overlay tag fps)
   "OVERLAY as a core ResolvedOverlay carrying TAG, so the plan's placement can be matched back to
 it. An overlay that lasts to the scene end has frames 0 and until-end true."
@@ -203,7 +212,15 @@ it. An overlay that lasts to the scene end has frames 0 and until-end true."
                        (if (eq duration :scene-end) 0 (tm:seconds->frames duration fps))
                        (eq duration :scene-end)
                        (tm:seconds->frames (ir:overlay-fade-in overlay) fps)
-                       (tm:seconds->frames (ir:overlay-fade-out overlay) fps))))
+                       (tm:seconds->frames (ir:overlay-fade-out overlay) fps)
+                       (overlay-ids overlay))))
+
+(defun tree-node-frames (spec fps)
+  "The frame, counted from its tree's start, at which each node of SPEC appears: its own \"at\",
+or its place in the list times the tree's EVERY seconds."
+  (loop :for node :in (ir:tree-spec-nodes spec)
+        :for i :from 0
+        :collect (tm:seconds->frames (or (ir:tree-node-at node) (* i (ir:tree-spec-every spec))) fps)))
 
 (defun segment-named (video id)
   (find id (ir:narration-segments (ir:video-narration video)) :key #'ir:segment-id :test #'string=))
@@ -313,7 +330,14 @@ longer than it lasts."
     (when (> (+ (tm:seconds->frames (ir:overlay-fade-in overlay) fps)
                 (tm:seconds->frames (ir:overlay-fade-out overlay) fps))
              frames)
-      (ir:fail path "its fades in and out are longer than the overlay"))))
+      (ir:fail path "its fades in and out are longer than the overlay"))
+    (when (eq (ir:overlay-kind overlay) :tree)
+      (loop :for node :in (ir:tree-spec-nodes (ir:overlay-spec overlay))
+            :for at :in (tree-node-frames (ir:overlay-spec overlay) fps)
+            :when (>= at frames)
+              :do (ir:fail (ir:tree-node-path node)
+                           "the node appears ~,2F s into the tree, but the tree is on screen for only ~,2F s"
+                           (/ at fps) (/ frames fps))))))
 
 (defun check-placed-music (layout fps)
   "Signal a CVIR-ERROR for a music bed with no time in the video, fades longer than the bed, or
@@ -617,75 +641,312 @@ doubles that way, so 74/255 is 0.290196078431373, not the shortest round-trip 0.
 range 0 to END, i.e. the whole text."
   (j:obj "name" name "rangeEnd" end "rangeStart" 0 "value" value "valueType" type))
 
-(defun text-callout (placed overlay canvas)
-  "The Callout JSON for OVERLAY, placed by the core as PLACED. The key set and order are those
-of the title Camtasia 2025 wrote when it re-saved round-1 test T2."
-  (let* ((style (ir:overlay-style overlay))
-         (text (callout-text (ir:overlay-text overlay)))
-         (end (utf-16-length text))
-         (color (ir:text-style-color style))
-         (outline (ir:text-style-outline-color style))
-         (weight (ir:text-style-weight style))
-         (box (overlay-box overlay canvas))
-         (offset (overlay-offset overlay canvas box))
-         (x (first offset))
-         (y (second offset)))
-    (j:obj "id" (core:overlay-id placed)
+(defun callout-json (id definition x y start duration)
+  "A Callout clip drawing DEFINITION (its \"def\") centred X, Y pixels from canvas centre (+y
+up), from START for DURATION ticks. The key set and order are those of the title Camtasia 2025
+wrote when it re-saved round-1 test T2; shapes share them."
+  (let ((x (d x)) (y (d y)))
+    (j:obj "id" id
            "_type" "Callout"
-           "def" (j:obj "kind" "remix"
-                        "shape" "text"
-                        "style" "basic"
-                        "corner-radius" 8d0
-                        "enable-ligatures" 1d0
-                        "height" (d (second box))
-                        "line-spacing" 0d0
-                        "text-stroke-alignment" 2d0
-                        "text-stroke-color-alpha" (channel outline 3)
-                        "text-stroke-color-blue" (channel outline 2)
-                        "text-stroke-color-green" (channel outline 1)
-                        "text-stroke-color-red" (channel outline 0)
-                        "text-stroke-width" (d (ir:text-style-outline-width style))
-                        "width" (d (first box))
-                        "word-wrap" 1d0
-                        "horizontal-alignment" (ir:text-style-align style)
-                        "resize-behavior" "resizeText"
-                        "text" text
-                        "vertical-alignment" "center"
-                        "font" (j:obj "color-blue" (channel color 2)
-                                      "color-green" (channel color 1)
-                                      "color-red" (channel color 0)
-                                      "size" (d (ir:text-style-size style))
-                                      "tracking" 0d0
-                                      "name" (ir:text-style-font style)
-                                      "weight" (if (= weight 700) "Bold" "Regular"))
-                        "textAttributes"
-                        (j:obj "type" "textAttributeList"
-                               "keyframes"
-                               (j:arr (j:obj "endTime" 0
-                                             "time" 0
-                                             "value" (j:arr
-                                                      (text-run "fontName" end (ir:text-style-font style) "string")
-                                                      (text-run "fontSize" end (d (ir:text-style-size style)) "double")
-                                                      (text-run "fgColor" end (format nil "(~{~D~^,~})" color) "color")
-                                                      (text-run "fontWeight" end weight "int")
-                                                      (text-run "fontItalic" end 0 "int")
-                                                      (text-run "underline" end 0 "int")
-                                                      (text-run "strikethrough" end 0 "int")
-                                                      (text-run "kerning" end 0d0 "double"))
-                                             "duration" 0))))
+           "def" definition
            "attributes" (j:obj "ident" "" "autoRotateText" t)
            "parameters" (j:obj "translation0" (if (zerop x) :omit x)
                                "translation1" (if (zerop y) :omit y)
                                "geometryCrop0" 0d0 "geometryCrop1" 0d0
                                "geometryCrop2" 0d0 "geometryCrop3" 0d0)
            "effects" (j:arr)
-           "start" (core:overlay-start placed)
-           "duration" (core:overlay-duration placed)
+           "start" start
+           "duration" duration
            "mediaStart" 0
-           "mediaDuration" (core:overlay-duration placed)
+           "mediaDuration" duration
            "scalar" 1
            "metadata" (clip-metadata)
            "animationTracks" (j:obj))))
+
+(defun text-callout (placed overlay canvas)
+  "The Callout JSON for the text OVERLAY, placed by the core as PLACED."
+  (let* ((box (overlay-box overlay canvas))
+         (offset (overlay-offset overlay canvas box)))
+    (callout-json (core:overlay-id placed)
+                  (text-def (ir:overlay-text overlay) (ir:overlay-style overlay) box)
+                  (first offset) (second offset)
+                  (core:overlay-start placed) (core:overlay-duration placed))))
+
+(defun text-def (text style box)
+  "The \"def\" of a text callout showing TEXT in STYLE, in a BOX of (width height) pixels."
+  (let* ((text (callout-text text))
+         (end (utf-16-length text))
+         (color (ir:text-style-color style))
+         (outline (ir:text-style-outline-color style))
+         (weight (ir:text-style-weight style)))
+    (j:obj "kind" "remix"
+           "shape" "text"
+           "style" "basic"
+           "corner-radius" 8d0
+           "enable-ligatures" 1d0
+           "height" (d (second box))
+           "line-spacing" 0d0
+           "text-stroke-alignment" 2d0
+           "text-stroke-color-alpha" (channel outline 3)
+           "text-stroke-color-blue" (channel outline 2)
+           "text-stroke-color-green" (channel outline 1)
+           "text-stroke-color-red" (channel outline 0)
+           "text-stroke-width" (d (ir:text-style-outline-width style))
+           "width" (d (first box))
+           "word-wrap" 1d0
+           "horizontal-alignment" (ir:text-style-align style)
+           "resize-behavior" "resizeText"
+           "text" text
+           "vertical-alignment" "center"
+           "font" (j:obj "color-blue" (channel color 2)
+                         "color-green" (channel color 1)
+                         "color-red" (channel color 0)
+                         "size" (d (ir:text-style-size style))
+                         "tracking" 0d0
+                         "name" (ir:text-style-font style)
+                         "weight" (if (= weight 700) "Bold" "Regular"))
+           "textAttributes"
+           (j:obj "type" "textAttributeList"
+                  "keyframes"
+                  (j:arr (j:obj "endTime" 0
+                                "time" 0
+                                "value" (j:arr
+                                         (text-run "fontName" end (ir:text-style-font style) "string")
+                                         (text-run "fontSize" end (d (ir:text-style-size style)) "double")
+                                         (text-run "fgColor" end (format nil "(~{~D~^,~})" color) "color")
+                                         (text-run "fontWeight" end weight "int")
+                                         (text-run "fontItalic" end 0 "int")
+                                         (text-run "underline" end 0 "int")
+                                         (text-run "strikethrough" end 0 "int")
+                                         (text-run "kerning" end 0d0 "double"))
+                                "duration" 0))))))
+
+;;; ---------------------------------------------------------------------------------------------
+;;; Shapes, lines and trees
+;;;
+;;; Shapes and lines are "remix" callouts like the titles, with the def keys Camtasia's own
+;;; templates use (_analysis/shape-callouts.md). A line is an arrow with no head and no tail,
+;;; drawn from the callout's position to (tail-x, tail-y) relative to it. Pieces that are on
+;;; screen together cannot share a track, so a shape with a label, and a tree, is a Group clip
+;;; with one inner track per piece, as the templates package shapes; inner times count from the
+;;; group's start.
+
+(defun shape-def (shape width height fill outline-color outline-width)
+  "The \"def\" of a SHAPE (:ELLIPSE, :RECTANGLE or :TRIANGLE) callout WIDTH by HEIGHT pixels,
+filled with the RGBA FILL and outlined OUTLINE-WIDTH pixels wide in OUTLINE-COLOR."
+  (j:obj "kind" "remix"
+         "shape" (ecase shape
+                   (:ellipse "shape-ellipse")
+                   (:rectangle "shape-rectangle")
+                   (:triangle "shape-triangle"))
+         "style" "basic"
+         "corner-radius" 8d0
+         "fill-color-blue" (channel fill 2)
+         "fill-color-green" (channel fill 1)
+         "fill-color-opacity" (channel fill 3)
+         "fill-color-red" (channel fill 0)
+         "height" (d height)
+         "stroke-color-blue" (channel outline-color 2)
+         "stroke-color-green" (channel outline-color 1)
+         "stroke-color-opacity" (channel outline-color 3)
+         "stroke-color-red" (channel outline-color 0)
+         "stroke-width" (d outline-width)
+         "width" (d width)
+         "fill-style" "solid"
+         "stroke-style" "solid"))
+
+(defun line-def (dx dy color thickness)
+  "The \"def\" of a line from its callout's position to DX, DY pixels from there (+y up), in the
+RGBA COLOR, THICKNESS pixels wide."
+  (flet ((tail (value) (j:obj "type" "double" "defaultValue" (d value) "interp" "eioe")))
+    (j:obj "kind" "remix"
+           "shape" "arrow"
+           "style" "basic"
+           "corner-radius" 8d0
+           "stroke-color-blue" (channel color 2)
+           "stroke-color-green" (channel color 1)
+           "stroke-color-opacity" (channel color 3)
+           "stroke-color-red" (channel color 0)
+           "stroke-width" (d thickness)
+           "tail-x" (tail dx)
+           "tail-y" (tail dy)
+           "shape-anchor" "none"
+           "shape-tail" "none"
+           "stroke-style" "solid")))
+
+(defun line-callout (id from to color thickness start duration)
+  "A line callout FROM a point TO another, each (X . Y) from canvas centre."
+  (callout-json id (line-def (- (car to) (car from)) (- (cdr to) (cdr from)) color thickness)
+                (car from) (cdr from) start duration))
+
+(defun group-track (index medias target)
+  "One inner track of a Group: its clips MEDIAS, and the fields of a timeline track's
+attributes, which a group's tracks carry inline."
+  (j:obj "trackIndex" index
+         "medias" (coerce medias 'simple-vector)
+         "parameters" (when-2027 target (j:obj))
+         "ident" ""
+         "audioMuted" nil
+         "videoHidden" nil
+         "magnetic" nil
+         "matte" 0
+         "solo" nil
+         "metadata" (j:obj "IsLocked" "False" "WinTrackHeight" "56" "trackHeight" "54")))
+
+(defun group-clip (id ident layers canvas start duration target)
+  "A Group clip IDENT on the canvas from START for DURATION ticks. LAYERS lists the clips of each
+inner track, bottom first; the group sits at the canvas centre and is the canvas's size, so
+positions inside it are canvas positions."
+  (j:obj "id" id
+         "_type" "Group"
+         "parameters" (j:obj "geometryCrop0" 0d0 "geometryCrop1" 0d0
+                             "geometryCrop2" 0d0 "geometryCrop3" 0d0 "volume" 1d0)
+         "tracks" (coerce (loop :for layer :in layers :for i :from 0
+                                :collect (group-track i layer target))
+                          'simple-vector)
+         "attributes" (j:obj "ident" ident
+                             "widthAttr" (d (ir:canvas-width canvas))
+                             "heightAttr" (d (ir:canvas-height canvas))
+                             "maxDurationAttr" 0
+                             "gain" 1d0
+                             "mixToMono" nil
+                             "assetProperties" (j:arr))
+         "effects" (j:arr)
+         "start" start
+         "duration" duration
+         "mediaStart" 0d0
+         "mediaDuration" (d duration)
+         "scalar" 1
+         "metadata" (j:obj "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
+                           "effectApplied" "none"
+                           "isOpen" (j:obj "type" "bool" "value" nil)
+                           "lockAspectRatio" (j:obj "type" "bool" "value" t))
+         "animationTracks" (j:obj)))
+
+(defun label-style (style height)
+  "STYLE, or when it is NIL the default text style sized to a shape HEIGHT pixels tall, with no
+outline."
+  (or style
+      (ir:merge-styles (ir:make-text-style :size (max 8 (min 64 (round (* 45/100 height))))
+                                           :outline-width 0)
+                       ir:*default-text-style*)))
+
+(defun shape-overlay (placed overlay canvas target)
+  "The clip for a shape OVERLAY: one callout, or a Group of the shape and its label."
+  (let* ((spec (ir:overlay-spec overlay))
+         (id (core:overlay-id placed))
+         (duration (core:overlay-duration placed))
+         (text (ir:overlay-text overlay)))
+    (destructuring-bind (x y width height) (ir:shape-spec-rect spec)
+      (flet ((shape (id start)
+               (callout-json id (shape-def (ir:shape-spec-shape spec) width height
+                                           (ir:shape-spec-fill spec)
+                                           (ir:shape-spec-outline-color spec)
+                                           (ir:shape-spec-outline-width spec))
+                             x y start duration)))
+        (if (string= text "")
+            (shape id (core:overlay-start placed))
+            (group-clip id "Shape" (list (list (shape (+ id 1) 0))
+                                         (list (callout-json (+ id 2)
+                                                             (text-def text
+                                                                       (label-style (ir:shape-spec-label-style spec) height)
+                                                                       (list width height))
+                                                             x y 0 duration)))
+                        canvas (core:overlay-start placed) duration target))))))
+
+(defun line-overlay (placed overlay)
+  (let ((spec (ir:overlay-spec overlay)))
+    (line-callout (core:overlay-id placed) (ir:line-spec-from spec) (ir:line-spec-to spec)
+                  (ir:line-spec-color spec) (ir:line-spec-thickness spec)
+                  (core:overlay-start placed) (core:overlay-duration placed))))
+
+(defun tree-rect (spec canvas)
+  "The area a tree fills, (x y width height): its own, or five sixths of the canvas width and two
+thirds of its height, centred."
+  (or (ir:tree-spec-rect spec)
+      (list 0 0 (* 5/6 (ir:canvas-width canvas)) (* 2/3 (ir:canvas-height canvas)))))
+
+(defun tree-shape (spec)
+  "The tree of SPEC as the core takes it: each node's parent index (-1 for the root) and side
+(0 left, 1 right)."
+  (let ((nodes (ir:tree-spec-nodes spec)))
+    (values (loop :for node :in nodes
+                  :collect (let ((parent (ir:tree-node-parent node)))
+                             (if parent
+                                 (position parent nodes :key #'ir:tree-node-id :test #'string=)
+                                 -1)))
+            (loop :for node :in nodes :collect (if (eq (ir:tree-node-side node) :right) 1 0)))))
+
+(defun tree-layout (spec canvas)
+  "Where SPEC's nodes go: the circles' diameter, and each node's centre as (x y) from canvas
+centre. The core spreads the columns and rows over the tree's area less one diameter, so the
+circles stay inside it."
+  (multiple-value-bind (parents sides) (tree-shape spec)
+    (destructuring-bind (cx cy width height) (tree-rect spec canvas)
+      (let* ((cells (core:tree-columns parents sides))
+             (columns (length parents))
+             (rows (1+ (loop :for (nil row) :on cells :by #'cddr :maximize row)))
+             (size (or (ir:tree-spec-node-size spec)
+                       (round (min 120 (* 7/10 (/ width columns)) (* 55/100 (/ height rows))))))
+             (centres (core:tree-positions parents sides
+                                           (d (max 0 (- width size))) (d (max 0 (- height size))))))
+        (values size
+                (loop :for (x y) :on centres :by #'cddr
+                      :collect (list (+ x cx) (+ y cy))))))))
+
+(defun tree-overlay (placed overlay canvas target fps)
+  "The Group clip for a tree OVERLAY: its edges on the bottom tracks, then the circles, then
+their labels, each piece on its own track from the moment its node appears until the tree ends."
+  (let* ((spec (ir:overlay-spec overlay))
+         (nodes (ir:tree-spec-nodes spec))
+         (id (core:overlay-id placed))
+         (duration (core:overlay-duration placed))
+         (tpf (tm:ticks-per-frame fps))
+         (starts (mapcar (lambda (frames) (* frames tpf)) (tree-node-frames spec fps)))
+         (n (length nodes)))
+    (multiple-value-bind (size centres) (tree-layout spec canvas)
+      (let* ((style (label-style (ir:tree-spec-label-style spec) size))
+             (edges (loop :for node :in (rest nodes)
+                          :for centre :in (rest centres)
+                          :for start :in (rest starts)
+                          :for i :from 1
+                          :collect (let ((from (nth (position (ir:tree-node-parent node) nodes
+                                                              :key #'ir:tree-node-id :test #'string=)
+                                                    centres)))
+                                     (line-callout (+ id i)
+                                                   (cons (first from) (second from))
+                                                   (cons (first centre) (second centre))
+                                                   (ir:tree-spec-edge-color spec)
+                                                   (ir:tree-spec-edge-thickness spec)
+                                                   start (- duration start)))))
+             (circles (loop :for centre :in centres
+                            :for start :in starts
+                            :for i :from n
+                            :collect (callout-json (+ id i)
+                                                   (shape-def :ellipse size size
+                                                              (ir:tree-spec-node-fill spec)
+                                                              (ir:tree-spec-node-outline-color spec)
+                                                              (ir:tree-spec-node-outline-width spec))
+                                                   (first centre) (second centre)
+                                                   start (- duration start))))
+             (numbers (loop :for node :in nodes
+                           :for centre :in centres
+                           :for start :in starts
+                           :for i :from (* 2 n)
+                           :collect (callout-json (+ id i)
+                                                  (text-def (ir:tree-node-label node) style (list size size))
+                                                  (first centre) (second centre)
+                                                  start (- duration start)))))
+        (group-clip id "Tree" (mapcar #'list (append edges circles numbers))
+                    canvas (core:overlay-start placed) duration target)))))
+
+(defun overlay-clip (placed overlay canvas target fps)
+  "The clip JSON for OVERLAY, placed by the core as PLACED."
+  (ecase (ir:overlay-kind overlay)
+    (:text (text-callout placed overlay canvas))
+    (:shape (shape-overlay placed overlay canvas target))
+    (:line (line-overlay placed overlay))
+    (:tree (tree-overlay placed overlay canvas target fps))))
 
 (defparameter *transition-parameters*
   '(("Dissolve" "Offset.x" 0d0 "Offset.y" 0d0))
@@ -734,10 +995,11 @@ audio; a track holds one kind) in time order, and its transitions."
                                   :collect (shot-clip clip layout sources))
                           (loop :for placed :in (core:plan-overlays plan)
                                 :when (= track (core:overlay-track placed))
-                                  :collect (text-callout placed
+                                  :collect (overlay-clip placed
                                                          (aref (layout-overlays layout)
                                                                (core:overlay-tag placed))
-                                                         canvas))
+                                                         canvas (ir:video-target video)
+                                                         (ir:canvas-fps canvas)))
                           (loop :for placed :in (core:plan-audio plan)
                                 :when (= track (core:audio-track placed))
                                   :collect (placed-audio-clip placed video layout sources))))
