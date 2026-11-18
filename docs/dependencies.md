@@ -1,6 +1,6 @@
 # Dependencies
 
-Every system camtasia-toolkit depends on, and why. AGENTS.md asks for a conscious minimum: add
+Every system theia depends on, and why. AGENTS.md asks for a conscious minimum: add
 a line here in the same commit that adds a `:depends-on`.
 
 | System | From | Why |

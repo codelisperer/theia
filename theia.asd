@@ -1,6 +1,6 @@
-;;;; camtasia-toolkit.asd --- system definition for camtasia-toolkit.
+;;;; theia.asd --- system definition for theia.
 
-(defsystem "camtasia-toolkit"
+(defsystem "theia"
   :description "Generate Camtasia 2025 projects (.tscproj) from cvir, a JSON description of a video."
   :author "Bob <eternal.recursion@proton.me>"
   :license ""
@@ -25,12 +25,12 @@
                              (:file "png")
                              (:file "tscproj")
                              (:file "build")
-                             (:file "camtasia-toolkit"))))
-  :in-order-to ((test-op (test-op "camtasia-toolkit/tests"))))
+                             (:file "theia"))))
+  :in-order-to ((test-op (test-op "theia/tests"))))
 
-(defsystem "camtasia-toolkit/tests"
-  :description "Test suite for camtasia-toolkit."
-  :depends-on ("camtasia-toolkit" "fiveam" "aion/fs")
+(defsystem "theia/tests"
+  :description "Test suite for theia."
+  :depends-on ("theia" "fiveam" "aion/fs")
   :serial t
   :components ((:module "tests"
                 :serial t
@@ -46,4 +46,4 @@
                              (:file "golden-tests"))))
   :perform (test-op (o c)
              (uiop:symbol-call :fiveam :run!
-                               (uiop:find-symbol* :camtasia-toolkit :camtasia-toolkit/tests))))
+                               (uiop:find-symbol* :theia :theia/tests))))

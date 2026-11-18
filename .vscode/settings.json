@@ -1,5 +1,5 @@
 {
-  // Load camtasia-toolkit into Alive's LSP image so (in-package #:camtasia-toolkit) resolves and
+  // Load theia into Alive's LSP image so (in-package #:theia) resolves and
   // completion/xref see the real code. ignore-errors keeps Alive starting even if
   // the system will not load yet (e.g. before deps are installed).
   "alive.lsp.startCommand": [
@@ -9,7 +9,7 @@
     "--eval", "(require :asdf)",
     "--eval", "(asdf:load-system :alive-lsp)",
     "--eval", "(ignore-errors (ql:quickload :cons))",
-    "--eval", "(ignore-errors (ql:quickload :camtasia-toolkit))",
+    "--eval", "(ignore-errors (ql:quickload :theia))",
     "--eval", "(alive/server:start)"
   ]
 }

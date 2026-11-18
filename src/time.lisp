@@ -5,7 +5,7 @@
 ;;;; every edit sits on a frame boundary: we round seconds to whole frames first, then scale. The
 ;;;; arithmetic is done in rationals so a float like 3.1 cannot drift a frame.
 
-(cl:in-package #:camtasia-toolkit/time)
+(cl:in-package #:theia/time)
 
 (defconstant +edit-rate+ 705600000
   "Camtasia timeline ticks per second (the project's editRate).")

@@ -2,16 +2,16 @@
 ;;;;
 ;;;; The other tests check what each part of the output means. This one pins all of it, key order
 ;;;; included, so that an output change is always a decision: when one is intended, run
-;;;; (camtasia-toolkit/tests::update-golden), review the diff of tests/golden/demo.tscproj, and
+;;;; (theia/tests::update-golden), review the diff of tests/golden/demo.tscproj, and
 ;;;; commit it with the change. The golden file is our own output, not a file Camtasia wrote.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite golden-suite :in camtasia-toolkit)
+(def-suite golden-suite :in theia)
 (in-suite golden-suite)
 
 (defun golden-pathname ()
-  (asdf:system-relative-pathname "camtasia-toolkit" "tests/golden/demo.tscproj"))
+  (asdf:system-relative-pathname "theia" "tests/golden/demo.tscproj"))
 
 (defun normalized (project)
   "PROJECT, parsed .tscproj JSON, with the values that depend on when it was built blanked:
@@ -40,5 +40,5 @@ committing it."
   (let ((expected (normalized (read-json (golden-pathname))))
         (actual (demo-project-text)))
     (is (string= expected actual)
-        "The demo project changed. If that is intended, run (camtasia-toolkit/tests::update-golden) and review the diff of ~A."
+        "The demo project changed. If that is intended, run (theia/tests::update-golden) and review the diff of ~A."
         (golden-pathname))))

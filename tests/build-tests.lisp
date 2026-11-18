@@ -1,8 +1,8 @@
 ;;;; build-tests.lisp --- the shell end to end: files in, bundle out.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite build-suite :in camtasia-toolkit)
+(def-suite build-suite :in theia)
 (in-suite build-suite)
 
 (defun write-text (pathname text)
@@ -107,9 +107,9 @@
     (let ((*standard-output* (make-broadcast-stream))
           (*error-output* (make-broadcast-stream))
           (bad (write-text (merge-pathnames "bad.cvir.json" dir) "{\"cvir\":\"0.1\"}")))
-      (is (= 1 (camtasia-toolkit:run-cli (list "validate" (namestring bad)))))
-      (is (= 2 (camtasia-toolkit:run-cli (list "validate"))))
-      (is (= 0 (camtasia-toolkit:run-cli (list "demo" (namestring dir))))))))
+      (is (= 1 (theia:run-cli (list "validate" (namestring bad)))))
+      (is (= 2 (theia:run-cli (list "validate"))))
+      (is (= 0 (theia:run-cli (list "demo" (namestring dir))))))))
 
 (test last-mod-is-the-file-time-in-utc
   ;; Camtasia 2025 rewrites sourceBin lastMod as the file's modification time in UTC (round 1).

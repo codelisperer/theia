@@ -1,17 +1,17 @@
-;;;; camtasia-toolkit.lisp --- the command line.
+;;;; theia.lisp --- the command line.
 ;;;;
-;;;;   camtasia-toolkit validate VIDEO.cvir.json
-;;;;   camtasia-toolkit build VIDEO.cvir.json OUT-DIR [--name NAME] [--force]
+;;;;   theia validate VIDEO.cvir.json
+;;;;   theia build VIDEO.cvir.json OUT-DIR [--name NAME] [--force]
 ;;;;
 ;;;; Exit codes: 0 ok, 1 the cvir document was rejected, 2 usage error, 3 other failure.
 
-(cl:in-package #:camtasia-toolkit)
+(cl:in-package #:theia)
 
 (defparameter +version+ "0.1.0"
-  "camtasia-toolkit version.")
+  "theia version.")
 
 (defun version ()
-  "Return the camtasia-toolkit version string."
+  "Return the theia version string."
   +version+)
 
 (defvar *exit-code* 0
@@ -92,7 +92,7 @@ be driven from a REPL or a test.")
 (defun cli-command ()
   "The top-level clingon command."
   (clingon:make-command
-   :name "camtasia-toolkit"
+   :name "theia"
    :version +version+
    :description "Generate Camtasia projects from cvir, a JSON description of a video."
    :handler (lambda (command) (clingon:print-usage command t))
@@ -120,9 +120,9 @@ dispatch and leaves exiting to MAIN."
   (format t "~A~%" (uiop:native-namestring (build:write-demo out :force t))))
 
 (defun main ()
-  "Executable entry point (dumped to ./bin/camtasia-toolkit by `cons bin`)."
+  "Executable entry point (dumped to ./bin/theia by `cons bin`)."
   ;; FIRST, before anything reads the environment. A .env loaded lazily -- wherever the
   ;; first consumer happens to sit -- is a .env that was not loaded for whatever ran
   ;; before it, and that failure blames the library rather than this ordering.
-  (env:load-project-env :camtasia-toolkit)
+  (env:load-project-env :theia)
   (uiop:quit (run-cli (uiop:command-line-arguments))))

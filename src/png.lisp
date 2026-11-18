@@ -4,7 +4,7 @@
 ;;;; repository. Output is a valid 8-bit RGB PNG with zlib "stored" (uncompressed) deflate
 ;;;; blocks: large on disk, but readable by any decoder, Camtasia included.
 
-(cl:in-package #:camtasia-toolkit/png)
+(cl:in-package #:theia/png)
 
 (defvar *crc-table*
   (let ((table (make-array 256 :element-type '(unsigned-byte 32))))

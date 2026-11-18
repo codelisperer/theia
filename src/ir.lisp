@@ -11,7 +11,7 @@
 ;;;;
 ;;;; Both carry the JSON path of the offending value, e.g. scenes[1].shots[0].duration.
 
-(cl:in-package #:camtasia-toolkit/ir)
+(cl:in-package #:theia/ir)
 
 ;;; ---------------------------------------------------------------------------------------------
 ;;; Conditions
@@ -26,7 +26,7 @@
 
 (define-condition cvir-unsupported (cvir-error) ()
   (:report (lambda (c stream)
-             (format stream "cvir~@[ ~A~]: not supported by camtasia-toolkit yet: ~A"
+             (format stream "cvir~@[ ~A~]: not supported by theia yet: ~A"
                      (cvir-error-path c) (cvir-error-message c))))
   (:documentation "Valid cvir 0.1 that this version of the compiler cannot honour."))
 

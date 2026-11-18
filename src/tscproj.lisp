@@ -13,7 +13,7 @@
 ;;;;   +y up.
 ;;;;
 ;;;; The placement arithmetic (ids, ticks, tracks, scale, anchors, transition edges) is in the
-;;;; typed Coalton core, camtasia-toolkit/core. This file resolves the IR into the core's types
+;;;; typed Coalton core, theia/core. This file resolves the IR into the core's types
 ;;;; (seconds become whole frames, assets become sourceBin ids and pixel sizes), calls
 ;;;; CORE:PLAN, checks what can only be checked in frames, and turns the plan into Camtasia's
 ;;;; JSON.
@@ -25,7 +25,7 @@
 ;;;; Supported: still images back to back on track 0, scene by scene; transitions into, out of
 ;;;; and between them; text overlays as callouts on the tracks above.
 
-(cl:in-package #:camtasia-toolkit/tscproj)
+(cl:in-package #:theia/tscproj)
 
 (defstruct source
   "One sourceBin entry, as the shell resolved and probed it.

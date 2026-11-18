@@ -1,14 +1,18 @@
-# camtasia-toolkit
+# Theia
+
+Named for the Titaness of sight and shining light, a daughter of Ouranos: Theia makes things
+visible. (Until 2026-11-18 it was called camtasia-toolkit.)
 
 Generate Camtasia 2025 projects from **cvir**, a JSON description of a video. Camtasia then only
 has to open the project and export it.
 
-## Status: slice 3
+## Status: slice 3, round-trip clean
 
 Slice 1 compiled stills into a project that Camtasia 2025 opens and re-saves without changing
 the timeline (checked 2026-11-17). Slice 2 moved the timeline arithmetic into a typed Coalton
-core (`src/core.lisp`). Slice 3 added titles and transitions; it has not been opened in
-Camtasia yet.
+core (`src/core.lisp`). Slice 3 added titles and transitions (checked in Camtasia 2025 on
+2026-11-17). Since decision C3 Theia writes projects exactly as Camtasia 2025 saves them: a
+re-save changes only the thumbnail, the canvas zoom and the title (round 3, 2026-11-17).
 
 Supported:
 
@@ -35,9 +39,9 @@ The schema for the whole of cvir 0.1 is [`docs/cvir.schema.json`](docs/cvir.sche
 
 ## Use
 
-    camtasia-toolkit validate VIDEO.cvir.json
-    camtasia-toolkit build VIDEO.cvir.json OUT-DIR [--name NAME] [--force]
-    camtasia-toolkit demo OUT-DIR [--force]
+    theia validate VIDEO.cvir.json
+    theia build VIDEO.cvir.json OUT-DIR [--name NAME] [--force]
+    theia demo OUT-DIR [--force]
 
 `build` writes `OUT-DIR/NAME.tscproj/`, a folder holding copies of the media and the project
 file `NAME.tscproj`. Open that file with Camtasia 2025
@@ -67,7 +71,7 @@ cvir file's folder.
     cons test               # run tests (check the "Did N checks" line)
     cons demo OUT=<folder>  # build the generated demo project into <folder>
     cons repl               # SBCL REPL with the tree on the path
-    cons bin                # dump a native bin/camtasia-toolkit
+    cons bin                # dump a native bin/theia
     cons                    # list all targets
 
 Built on Ouranos (see `ouranos.pin`): jzon for JSON, `aion/path`, `aion/fs`, `aion/log`,

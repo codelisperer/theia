@@ -5,7 +5,7 @@
 ;;;; against real ones, so objects are built as JOBJ (an ordered list of pairs) and written by a
 ;;;; WRITE-VALUE method of their own.
 
-(cl:in-package #:camtasia-toolkit/json)
+(cl:in-package #:theia/json)
 
 (defstruct (jobj (:constructor %make-jobj (pairs)))
   "A JSON object whose keys are written in the order of PAIRS, a list of (KEY . VALUE)."
