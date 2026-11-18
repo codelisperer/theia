@@ -9,6 +9,8 @@
     "cvir": { "const": "0.1" },
     "title": { "type": "string" },
     "description": { "type": "string" },
+    "target": { "enum": ["camtasia-2025", "camtasia-2027", "camtasia-editor"], "default": "camtasia-2025",
+                "description": "Camtasia version to write for: 2025 (project format 9.0) or 2027, the Camtasia Editor (format 10.0)" },
     "asset_root": { "type": "string", "description": "Directory that relative asset paths resolve against (default: the IR file's directory)" },
     "canvas": {
       "type": "object",

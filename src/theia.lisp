@@ -44,6 +44,15 @@ be driven from a REPL or a test.")
                     (reduce #'+ (ir:video-scenes video)
                             :key (lambda (s) (length (ir:scene-shots s))))))))))
 
+(defun target-option (command)
+  "The --target option as a target keyword, or NIL when it was not given."
+  (let ((name (clingon:getopt command :target)))
+    (and name (ir:parse-target name "--target"))))
+
+(defun target-cli-option ()
+  (clingon:make-option :string :long-name "target" :key :target
+                               :description "camtasia-2025 (default) or camtasia-2027 / camtasia-editor; overrides the cvir target"))
+
 (defun build-handler (command)
   (let ((args (clingon:command-arguments command)))
     (if (/= (length args) 2)
@@ -51,7 +60,8 @@ be driven from a REPL or a test.")
         (with-reported-errors
           (let ((project (build:build-project (first args) (second args)
                                               :name (clingon:getopt command :name)
-                                              :force (clingon:getopt command :force))))
+                                              :force (clingon:getopt command :force)
+                                              :target (target-option command))))
             (format t "~A~%" (uiop:native-namestring project)))))))
 
 (defun demo-handler (command)
@@ -59,16 +69,18 @@ be driven from a REPL or a test.")
     (if (/= (length args) 1)
         (usage-error command "demo takes one argument: the output folder.")
         (with-reported-errors
-          (let ((project (build:write-demo (first args) :force (clingon:getopt command :force))))
+          (let ((project (build:write-demo (first args) :force (clingon:getopt command :force)
+                                                        :target (target-option command))))
             (format t "~A~%" (uiop:native-namestring project)))))))
 
 (defun demo-command ()
   (clingon:make-command
    :name "demo"
    :description "generate demo media and a cvir file, then build them (for checking in Camtasia)"
-   :usage "[--force] OUT-DIR"
+   :usage "[--force] [--target TARGET] OUT-DIR"
    :options (list (clingon:make-option :flag :long-name "force" :key :force
-                                             :description "replace an existing bundle"))
+                                             :description "replace an existing bundle")
+                  (target-cli-option))
    :handler #'demo-handler))
 
 (defun validate-command ()
@@ -81,12 +93,13 @@ be driven from a REPL or a test.")
 (defun build-command ()
   (clingon:make-command
    :name "build"
-   :description "compile a cvir file into a Camtasia 2025 project bundle (NAME.tscproj folder)"
-   :usage "[--name NAME] [--force] CVIR-FILE OUT-DIR"
+   :description "compile a cvir file into a Camtasia project bundle (NAME.tscproj folder)"
+   :usage "[--name NAME] [--force] [--target TARGET] CVIR-FILE OUT-DIR"
    :options (list (clingon:make-option :string :long-name "name" :key :name
                                                :description "project name (default: the cvir title)")
                   (clingon:make-option :flag :long-name "force" :key :force
-                                             :description "replace an existing bundle"))
+                                             :description "replace an existing bundle")
+                  (target-cli-option))
    :handler #'build-handler))
 
 (defun cli-command ()

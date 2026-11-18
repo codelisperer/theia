@@ -101,11 +101,14 @@ still images. Returns the sources and, as a second value, a list of (SOURCE . PA
                                   (push (cons source truename) copies)))))))
     (values (nreverse (mapcar #'cdr by-truename)) (nreverse copies))))
 
-(defun build-project (ir-file out-dir &key name force (now (get-universal-time)))
+(defun build-project (ir-file out-dir &key name force target (now (get-universal-time)))
   "Compile the cvir file IR-FILE into OUT-DIR/NAME.tscproj/ and return the pathname of the project
-JSON inside it. NAME defaults to the IR title. An existing bundle is replaced only with FORCE."
+JSON inside it. NAME defaults to the IR title. TARGET, a keyword from IR:*TARGETS*, overrides the
+document's target. An existing bundle is replaced only with FORCE."
   (let* ((ir-pathname (merge-pathnames (uiop:parse-native-namestring (path:native-name ir-file))))
-         (video (ir:parse-cvir-file ir-pathname))
+         (video (let ((video (ir:parse-cvir-file ir-pathname)))
+                  (when target (setf (ir:video-target video) target))
+                  video))
          (name (if name (sanitize-name name) (project-name video ir-pathname)))
          (root (asset-root video ir-pathname))
          (out (uiop:merge-pathnames* (path:directory-pathname (path:native-name out-dir))
@@ -185,7 +188,7 @@ track 2: \"Hello from cvir\" 0.5-2.5 s, upper third, bold white with a black out
 track 3: \"slice 3: titles and transitions\" 1-6 s, lower third, gold, fading in and out over 0.5 s.
 (Camtasia numbers tracks from 1 in its window; the file numbers them from 0.)")
 
-(defun write-demo (out-dir &key force)
+(defun write-demo (out-dir &key force target)
   "Write the demo media and cvir file to OUT-DIR/demo-input/, build it into OUT-DIR, and return
 the project JSON's pathname."
   (let* ((out (uiop:merge-pathnames* (path:directory-pathname (path:native-name out-dir))
@@ -201,4 +204,4 @@ the project JSON's pathname."
                    (png:framed-card 400 400 '(240 140 30) '(255 255 255)))
     (with-open-file (s cvir :direction :output :if-exists :supersede :external-format :utf-8)
       (write-string +demo-cvir+ s))
-    (build-project cvir out :force force)))
+    (build-project cvir out :force force :target target)))
