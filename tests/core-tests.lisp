@@ -12,17 +12,38 @@
 (defun cut () (core:make-transition "" 0))
 
 (defun still (source-id frames &key (kind "fill") (scale 1d0) (x 0d0) (y 0d0) (w 960) (h 540)
-                                    (in (cut)) (out (cut)))
-  (core:make-shot source-id w h frames (core:framing-from kind scale) x y in out))
+                                    (in (cut)) (out (cut)) (tag 0) (weight nil) (media-start 0)
+                                    (linked nil))
+  "A resolved shot. FRAMES is its fixed length; with WEIGHT it is automatic instead."
+  (core:make-shot tag source-id w h
+                  (if weight (core:make-auto-length weight) (core:make-fixed-length frames))
+                  (core:framing-from kind scale) x y in out media-start linked))
 
-(defun scene* (shots &key (min 0) (gap 0) (between (cut)) overlays)
-  (core:make-scene shots min gap between overlays))
+(defun scene* (shots &key (min 0) (gap 0) (between (cut)) overlays voices (lead 0) (pad 0))
+  "A resolved scene. VOICES are (tag frames) lists."
+  (core:make-scene shots min gap between overlays
+                   (mapcar (lambda (v) (apply #'core:make-voice v)) voices)
+                   lead pad))
 
 (defun text-at (tag start &key (frames 0) (until-end (zerop frames)) (fade-in 0) (fade-out 0))
   (core:make-overlay tag start frames until-end fade-in fade-out))
 
-(defun planned (scenes &optional (first-id 10))
-  (core:plan (hd-canvas) scenes first-id))
+(defun planned (scenes &optional (first-id 10) music)
+  "SCENES planned from FIRST-ID. MUSIC is (tag start end in available) lists."
+  (core:plan (hd-canvas) scenes (mapcar (lambda (m) (apply #'core:make-music m)) music) first-id))
+
+(defun audio-of (plan)
+  "PLAN's audio as (kind tag track id start-frame frames media-frame) lists."
+  (mapcar (lambda (a) (list (core:audio-kind a) (core:audio-tag a) (core:audio-track a)
+                            (core:audio-id a) (/ (core:audio-start a) +f+)
+                            (/ (core:audio-duration a) +f+) (/ (core:audio-media-start a) +f+)))
+          (core:plan-audio plan)))
+
+(defun clips-of (plan)
+  "PLAN's shots as (id track start-frame frames) lists."
+  (mapcar (lambda (c) (list (core:clip-id c) (core:clip-track c)
+                            (/ (core:clip-start c) +f+) (/ (core:clip-duration c) +f+)))
+          (core:plan-clips plan)))
 
 (defun transitions-of (plan)
   "PLAN's transitions as (track name frames left right) lists."
@@ -174,3 +195,52 @@
     (is (eql -706d0 (x "left")))
     (is (eql 706d0 (x "top-right")))
     (is (eql 0d0 (x "top")))))
+
+;;; Narration, automatic lengths, video and music (slice 4)
+
+(test narration-goes-on-track-0-under-the-shots
+  ;; Two segments of 40 and 20 frames after a 10-frame lead-in, then 5 frames of pad: the scene
+  ;; lasts 75 frames, longer than its 30-frame shot. Ids walk track 0 (narration) first.
+  (let ((plan (planned (list (scene* (list (still 1 30)) :voices '((0 40) (1 20)) :lead 10 :pad 5)
+                             (scene* (list (still 2 30)))))))
+    (is (equal '(("narration" 0 0 10 10 40 0) ("narration" 1 0 11 50 20 0)) (audio-of plan)))
+    (is (equal '((12 1 0 30) (13 1 75 30)) (clips-of plan)) "shots on track 1; scene 2 at 75")
+    (is (= 2 (core:plan-track-count plan)))))
+
+(test without-narration-the-shots-stay-on-track-0
+  (is (equal '((10 0 0 30)) (clips-of (planned (list (scene* (list (still 1 30)))))))))
+
+(test automatic-shots-share-the-spare-time-by-weight
+  ;; 100 frames of narration; a fixed 10-frame shot leaves 90 for weights 1 and 2: 30 and 60.
+  (let ((plan (planned (list (scene* (list (still 1 0 :weight 1d0) (still 2 10) (still 3 0 :weight 2d0))
+                                     :voices '((0 100)))))))
+    (is (equal '((11 1 0 30) (12 1 30 10) (13 1 40 60)) (clips-of plan)))))
+
+(test automatic-shares-always-add-up
+  ;; 100 frames over three equal weights cannot divide evenly; the shares still fill the scene.
+  (let ((frames (mapcar #'fourth (clips-of (planned (list (scene* (list (still 1 0 :weight 1d0)
+                                                                        (still 2 0 :weight 1d0)
+                                                                        (still 3 0 :weight 1d0))
+                                                                  :min 100)))))))
+    (is (= 100 (reduce #'+ frames)))
+    (is (every (lambda (n) (<= 33 n 34)) frames))))
+
+(test a-video-with-its-sound-takes-three-ids
+  ;; A UnifiedMedia is a wrapper plus a video clip and an audio clip: ids 10, 11, 12. The next
+  ;; shot is 13, and the transition across the cut joins 10 and 13.
+  (let ((plan (planned (list (scene* (list (still 1 60 :linked t :media-start 15) (still 2 60))
+                                     :between (core:make-transition "Dissolve" 10))))))
+    (is (equal '(10 13) (mapcar #'core:clip-id (core:plan-clips plan))))
+    (is (equal '(t nil) (mapcar #'core:clip-linked (core:plan-clips plan))))
+    (is (= (* 15 +f+) (core:clip-media-start (first (core:plan-clips plan)))))
+    (is (equal '((0 "Dissolve" 10 10 13)) (transitions-of plan)))))
+
+(test music-sits-on-the-top-track-until-the-video-ends
+  ;; 90 frames of video. Bed 0 runs from frame 0 to the end (-1) but has only 60 frames of media
+  ;; after its 30-frame in point; bed 1 plays frames 60-80. Overlays take track 1, music track 2.
+  (let ((plan (planned (list (scene* (list (still 1 90)) :overlays (list (text-at 0 0 :frames 30))))
+                       10
+                       '((1 60 80 0 500) (0 0 -1 30 60)))))
+    (is (equal '(("music" 0 2 12 0 60 30) ("music" 1 2 13 60 20 0)) (audio-of plan))
+        "sorted by start, numbered after the overlay")
+    (is (= 3 (core:plan-track-count plan)))))

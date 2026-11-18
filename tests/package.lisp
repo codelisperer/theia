@@ -6,6 +6,8 @@
                     (#:tm #:theia/time)
                     (#:probe #:theia/probe)
                     (#:png #:theia/png)
+                    (#:wav #:theia/wav)
+                    (#:narrate #:theia/narrate)
                     (#:tsc #:theia/tscproj)
                     (#:core #:theia/core)
                     (#:boundary #:aion/boundary)
