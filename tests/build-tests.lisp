@@ -44,14 +44,18 @@
       (is (signals-at (lambda () (build:build-project ir-file (merge-pathnames "out/" dir)))
                       'ir:cvir-error "scenes[0].shots[0].asset")))))
 
-(test video-media-is-not-supported-yet
+(test unreadable-or-unknown-media-names-the-shot
   (with-temp-dir (dir)
     (write-text (merge-pathnames "clip.mov" dir) "not really a movie")
-    (let ((ir-file (write-text (merge-pathnames "v.cvir.json" dir)
-                               "{\"cvir\":\"0.1\",\"title\":\"V\",\"canvas\":{},
-                                 \"scenes\":[{\"shots\":[{\"asset\":\"clip.mov\",\"duration\":1}]}]}")))
-      (is (signals-at (lambda () (build:build-project ir-file (merge-pathnames "out/" dir)))
-                      'ir:cvir-unsupported "scenes[0].shots[0].asset")))))
+    (write-text (merge-pathnames "song.mp3" dir) "not read yet")
+    (flet ((build-with (asset)
+             (let ((ir-file (write-text (merge-pathnames "v.cvir.json" dir)
+                                        (format nil "{\"cvir\":\"0.1\",\"title\":\"V\",\"canvas\":{},\"scenes\":[{\"shots\":[{\"asset\":\"~A\",\"duration\":1}]}]}" asset))))
+               (lambda () (build:build-project ir-file (merge-pathnames "out/" dir) :force t)))))
+      (is (signals-at (build-with "clip.mov") 'ir:cvir-error "scenes[0].shots[0].asset")
+          "a .mov that is not a QuickTime file")
+      (is (signals-at (build-with "song.mp3") 'ir:cvir-unsupported "scenes[0].shots[0].asset")
+          "MP3 is not read yet"))))
 
 (test existing-bundles-need-force
   (with-temp-dir (dir)

@@ -12,7 +12,8 @@
                "aion/fs"
                "aion/log"
                "coalton"          ; the typed core (src/core.lisp)
-               "aion/boundary")   ; checks the lists the shell passes into the core
+               "aion/boundary"    ; checks the lists the shell passes into the core
+               "sb-md5")          ; narration cache keys (an SBCL contrib)
   :serial t
   :components ((:module "src"
                 :serial t
@@ -23,6 +24,8 @@
                              (:file "ir")
                              (:file "probe")
                              (:file "png")
+                             (:file "wav")
+                             (:file "narrate")
                              (:file "tscproj")
                              (:file "build")
                              (:file "theia"))))
@@ -43,6 +46,7 @@
                              (:file "tscproj-tests")
                              (:file "titles-tests")
                              (:file "build-tests")
+                             (:file "av-tests")
                              (:file "golden-tests"))))
   :perform (test-op (o c)
              (uiop:symbol-call :fiveam :run!

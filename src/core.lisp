@@ -7,10 +7,10 @@
 ;;;; it gets, how large a shot is drawn, where an anchored overlay sits, and which clip edges
 ;;;; carry transitions. That arithmetic lives here, in types.
 ;;;;
-;;;; Tracks: track 0 holds the shots back to back. Overlays go on tracks 1, 2, ... : each
-;;;; overlay takes the lowest track that is free for its whole time, so overlays that do not
-;;;; overlap share a track. Ids are dense and follow Camtasia's own numbering, which walks the
-;;;; tracks in order: the shots first, then track 1's overlays in time order, then track 2's.
+;;;; Tracks, from the bottom: the narration on track 0 when there is any; then the shots back to
+;;;; back; then the overlays, each taking the lowest overlay track that is free for its whole
+;;;; time, so overlays that do not overlap share a track; then the music. Ids are dense and
+;;;; follow Camtasia's own numbering, which walks the tracks in that order, each in time order.
 ;;;;
 ;;;; Boundary rule (Ouranos docs/coalton-patterns.md section 7): the CL shell never builds or
 ;;;; inspects these types itself. It calls the MAKE-* functions and the accessors, which take
@@ -153,43 +153,42 @@ every supported frame rate divides exactly (the shell checks FPS with tm:support
   ;; ------------------------------------------------------------------------------------------
   ;; Resolved input
 
-  ;; One shot after resolution: the sourceBin id of its media, the media's pixel width and
-  ;; height, its length in whole frames, its framing, its offset from the canvas centre in
-  ;; pixels (+x right, +y up), and its transitions in and out.
-  (define-type ResolvedShot
-    (ResolvedShot Integer Integer Integer Integer Framing F64 F64 Transition Transition))
+  ;; How long a shot lasts: a fixed number of frames, or an automatic share, in proportion to a
+  ;; weight, of the time its scene has left after the fixed shots.
+  (define-type ShotLength
+    (FixedLength Integer)
+    (AutoLength F64))
 
-  (declare make-shot (Integer * Integer * Integer * Integer * Framing * F64 * F64
-                      * Transition * Transition -> ResolvedShot))
-  (define (make-shot source-id width height frames framing x y tr-in tr-out)
-    (ResolvedShot source-id width height frames framing x y tr-in tr-out))
+  (declare make-fixed-length (Integer -> ShotLength))
+  (define (make-fixed-length frames) (FixedLength frames))
 
-  (declare shot-source-id (ResolvedShot -> Integer))
-  (define (shot-source-id s) (match s ((ResolvedShot id _ _ _ _ _ _ _ _) id)))
+  (declare make-auto-length (F64 -> ShotLength))
+  (define (make-auto-length weight) (AutoLength weight))
 
-  (declare shot-width (ResolvedShot -> Integer))
-  (define (shot-width s) (match s ((ResolvedShot _ w _ _ _ _ _ _ _) w)))
+  ;; One shot after resolution. TAG is the shell's own number for it, handed back on the placed
+  ;; clip. SOURCE is the sourceBin id of its media, WIDTH and HEIGHT the media's pixel size.
+  ;; X and Y are its offset from the canvas centre in pixels (+x right, +y up). MEDIA-START is
+  ;; how many frames into the media it starts (0 for a still). LINKED is true for a video whose
+  ;; sound is kept: Camtasia writes that as a UnifiedMedia, a wrapper holding a video clip and
+  ;; an audio clip, which takes three ids.
+  (define-struct ResolvedShot
+    (rs-tag Integer)
+    (rs-source Integer)
+    (rs-width Integer)
+    (rs-height Integer)
+    (rs-length ShotLength)
+    (rs-framing Framing)
+    (rs-x F64)
+    (rs-y F64)
+    (rs-in Transition)
+    (rs-out Transition)
+    (rs-media-start Integer)
+    (rs-linked Boolean))
 
-  (declare shot-height (ResolvedShot -> Integer))
-  (define (shot-height s) (match s ((ResolvedShot _ _ h _ _ _ _ _ _) h)))
-
-  (declare shot-frames (ResolvedShot -> Integer))
-  (define (shot-frames s) (match s ((ResolvedShot _ _ _ n _ _ _ _ _) n)))
-
-  (declare shot-framing (ResolvedShot -> Framing))
-  (define (shot-framing s) (match s ((ResolvedShot _ _ _ _ f _ _ _ _) f)))
-
-  (declare shot-x (ResolvedShot -> F64))
-  (define (shot-x s) (match s ((ResolvedShot _ _ _ _ _ x _ _ _) x)))
-
-  (declare shot-y (ResolvedShot -> F64))
-  (define (shot-y s) (match s ((ResolvedShot _ _ _ _ _ _ y _ _) y)))
-
-  (declare shot-transition-in (ResolvedShot -> Transition))
-  (define (shot-transition-in s) (match s ((ResolvedShot _ _ _ _ _ _ _ tr _) tr)))
-
-  (declare shot-transition-out (ResolvedShot -> Transition))
-  (define (shot-transition-out s) (match s ((ResolvedShot _ _ _ _ _ _ _ _ tr) tr)))
+  (declare make-shot (Integer * Integer * Integer * Integer * ShotLength * Framing * F64 * F64
+                      * Transition * Transition * Integer * Boolean -> ResolvedShot))
+  (define (make-shot tag source-id width height length framing x y tr-in tr-out media-start linked)
+    (ResolvedShot tag source-id width height length framing x y tr-in tr-out media-start linked))
 
   ;; One overlay after resolution. TAG is the shell's own number for it, handed back on the
   ;; placed overlay so the shell can find the text and style again. START is frames after its
@@ -203,66 +202,178 @@ every supported frame rate divides exactly (the shell checks FPS with tm:support
   (define (make-overlay tag start frames until-end fade-in fade-out)
     (ResolvedOverlay tag start frames until-end fade-in fade-out))
 
+  ;; One narration segment spoken in a scene: the shell's tag for it and its length in frames
+  ;; (the audio's length, rounded down to a whole frame).
+  (define-struct ResolvedVoice
+    (rv-tag Integer)
+    (rv-frames Integer))
+
+  (declare make-voice (Integer * Integer -> ResolvedVoice))
+  (define (make-voice tag frames) (ResolvedVoice tag frames))
+
   ;; One scene after resolution: its shots in order, the fewest frames it lasts (from the IR's
   ;; scene duration; 0 when it has none), the frames of empty timeline after it, the
-  ;; transition between shots that do not set their own, and its overlays.
-  (define-type ResolvedScene
-    (ResolvedScene (List ResolvedShot) Integer Integer Transition (List ResolvedOverlay)))
+  ;; transition between shots that do not set their own, its overlays, its narration segments
+  ;; (spoken back to back), and the frames before the narration starts and after it ends.
+  (define-struct ResolvedScene
+    (sc-shots (List ResolvedShot))
+    (sc-min Integer)
+    (sc-gap Integer)
+    (sc-between Transition)
+    (sc-overlays (List ResolvedOverlay))
+    (sc-voices (List ResolvedVoice))
+    (sc-lead Integer)
+    (sc-pad Integer))
 
   (declare make-scene ((List ResolvedShot) * Integer * Integer * Transition
-                       * (List ResolvedOverlay) -> ResolvedScene))
-  (define (make-scene shots min-frames gap-frames between overlays)
-    (ResolvedScene shots min-frames gap-frames between overlays))
+                       * (List ResolvedOverlay) * (List ResolvedVoice) * Integer * Integer
+                       -> ResolvedScene))
+  (define (make-scene shots min-frames gap-frames between overlays voices lead pad)
+    (ResolvedScene shots min-frames gap-frames between overlays voices lead pad))
 
-  (declare scene-shots (ResolvedScene -> (List ResolvedShot)))
-  (define (scene-shots s) (match s ((ResolvedScene shots _ _ _ _) shots)))
+  ;; One music bed: the shell's tag, its start frame on the timeline, its end frame (-1 for the
+  ;; end of the video), how many frames into the media it starts, and how many frames of media
+  ;; there are after that.
+  (define-struct ResolvedMusic
+    (rm-tag Integer)
+    (rm-start Integer)
+    (rm-end Integer)
+    (rm-in Integer)
+    (rm-available Integer))
 
-  (declare scene-min-frames (ResolvedScene -> Integer))
-  (define (scene-min-frames s) (match s ((ResolvedScene _ n _ _ _) n)))
+  (declare make-music (Integer * Integer * Integer * Integer * Integer -> ResolvedMusic))
+  (define (make-music tag start end media-in available)
+    (ResolvedMusic tag start end media-in available))
 
-  (declare scene-gap-frames (ResolvedScene -> Integer))
-  (define (scene-gap-frames s) (match s ((ResolvedScene _ _ g _ _) g)))
+  ;; ------------------------------------------------------------------------------------------
+  ;; Scene lengths and automatic shot lengths
 
-  (declare scene-between (ResolvedScene -> Transition))
-  (define (scene-between s) (match s ((ResolvedScene _ _ _ tr _) tr)))
+  (declare item-count ((List :a) -> Integer))
+  (define (item-count xs) (fold (fn (n _x) (+ n 1)) 0 xs))
 
-  (declare scene-overlays (ResolvedScene -> (List ResolvedOverlay)))
-  (define (scene-overlays s) (match s ((ResolvedScene _ _ _ _ os) os)))
+  (declare round-to-integer (F64 -> Integer))
+  (define (round-to-integer x) (lisp (-> Integer) (x) (cl:values (cl:round x))))
+
+  (declare fixed-frames (ResolvedShot -> Integer))
+  (define (fixed-frames shot)
+    (match (.rs-length shot)
+      ((FixedLength n) n)
+      ((AutoLength _) 0)))
+
+  (declare auto-weight (ResolvedShot -> F64))
+  (define (auto-weight shot)
+    (match (.rs-length shot)
+      ((FixedLength _) 0.0d0)
+      ((AutoLength w) w)))
+
+  (declare narration-frames (ResolvedScene -> Integer))
+  (define (narration-frames scene)
+    "Frames from SCENE's start to the end of its pad after the narration; 0 when it has no
+narration."
+    (if (lst:null? (.sc-voices scene))
+        0
+        (+ (.sc-lead scene)
+           (+ (fold + 0 (map (fn (v) (.rv-frames v)) (.sc-voices scene))) (.sc-pad scene)))))
 
   (declare scene-frames (ResolvedScene -> Integer))
   (define (scene-frames scene)
-    "How many frames SCENE occupies before its gap: its shots back to back, or its minimum
-length when that is longer."
-    (max (fold + 0 (map shot-frames (scene-shots scene))) (scene-min-frames scene)))
+    "How many frames SCENE occupies before its gap: the longest of its fixed shots back to
+back, its minimum length, and its narration with lead-in and pad."
+    (max (fold + 0 (map fixed-frames (.sc-shots scene)))
+         (max (.sc-min scene) (narration-frames scene))))
+
+  (declare split-auto ((List ResolvedShot) * Integer * F64 * F64 * Integer -> (List Integer)))
+  (define (split-auto shots spare total so-far given)
+    "The frames of each of SHOTS. Fixed shots keep theirs; automatic shots share SPARE frames in
+proportion to their weights (TOTAL is the sum of the weights). SO-FAR is the weight of the
+automatic shots already passed and GIVEN the frames they got: each one ends at the rounded
+share of everything up to it, so the shares always add up to exactly SPARE."
+    (match shots
+      ((Nil) Nil)
+      ((Cons shot rest)
+       (match (.rs-length shot)
+         ((FixedLength n) (Cons n (split-auto rest spare total so-far given)))
+         ((AutoLength w)
+          (let ((upto (+ so-far w))
+                (end (round-to-integer (/ (* (fromInt spare) upto) total))))
+            (Cons (- end given) (split-auto rest spare total upto end))))))))
+
+  (declare shot-frames-list (ResolvedScene -> (List Integer)))
+  (define (shot-frames-list scene)
+    "The frames of each of SCENE's shots, in order. An automatic shot can get 0 frames when its
+scene has no time left; the shell reports that as an error."
+    (let ((shots (.sc-shots scene)))
+      (split-auto shots
+                  (- (scene-frames scene) (fold + 0 (map fixed-frames shots)))
+                  (fold + 0.0d0 (map auto-weight shots))
+                  0.0d0
+                  0)))
+
+  (declare scene-starts ((List ResolvedScene) * Integer -> (List Integer)))
+  (define (scene-starts scenes start)
+    "The start frame of each of SCENES, the first at START: each scene, then its gap."
+    (match scenes
+      ((Nil) Nil)
+      ((Cons scene rest)
+       (Cons start (scene-starts rest (+ start (+ (scene-frames scene) (.sc-gap scene))))))))
+
+  (declare total-frames ((List ResolvedScene) -> Integer))
+  (define (total-frames scenes)
+    "The length of the video in frames: every scene and every gap, the last one included."
+    (fold + 0 (map (fn (s) (+ (scene-frames s) (.sc-gap s))) scenes)))
 
   ;; ------------------------------------------------------------------------------------------
   ;; Placed output
 
-  ;; A shot placed on track 0: its id, the sourceBin id it shows, its start and duration in
-  ;; ticks, the scale it is drawn at, and its offset from the canvas centre.
-  (define-type PlacedClip
-    (PlacedClip Integer Integer Integer Integer F64 F64 F64))
+  ;; A shot placed on the timeline: its id (the UnifiedMedia wrapper's id when LINKED; its
+  ;; video and audio clips take the next two), the shell's tag, the sourceBin id it shows, its
+  ;; track, its start and duration in ticks, the scale it is drawn at, its offset from the
+  ;; canvas centre, and its start in the media in ticks.
+  (define-struct PlacedClip
+    (pc-id Integer)
+    (pc-tag Integer)
+    (pc-source Integer)
+    (pc-track Integer)
+    (pc-start Integer)
+    (pc-duration Integer)
+    (pc-scale F64)
+    (pc-x F64)
+    (pc-y F64)
+    (pc-media-start Integer)
+    (pc-linked Boolean))
 
   (declare clip-id (PlacedClip -> Integer))
-  (define (clip-id c) (match c ((PlacedClip id _ _ _ _ _ _) id)))
+  (define (clip-id c) (.pc-id c))
+
+  (declare clip-tag (PlacedClip -> Integer))
+  (define (clip-tag c) (.pc-tag c))
 
   (declare clip-source-id (PlacedClip -> Integer))
-  (define (clip-source-id c) (match c ((PlacedClip _ s _ _ _ _ _) s)))
+  (define (clip-source-id c) (.pc-source c))
+
+  (declare clip-track (PlacedClip -> Integer))
+  (define (clip-track c) (.pc-track c))
 
   (declare clip-start (PlacedClip -> Integer))
-  (define (clip-start c) (match c ((PlacedClip _ _ start _ _ _ _) start)))
+  (define (clip-start c) (.pc-start c))
 
   (declare clip-duration (PlacedClip -> Integer))
-  (define (clip-duration c) (match c ((PlacedClip _ _ _ d _ _ _) d)))
+  (define (clip-duration c) (.pc-duration c))
 
   (declare clip-scale (PlacedClip -> F64))
-  (define (clip-scale c) (match c ((PlacedClip _ _ _ _ s _ _) s)))
+  (define (clip-scale c) (.pc-scale c))
 
   (declare clip-x (PlacedClip -> F64))
-  (define (clip-x c) (match c ((PlacedClip _ _ _ _ _ x _) x)))
+  (define (clip-x c) (.pc-x c))
 
   (declare clip-y (PlacedClip -> F64))
-  (define (clip-y c) (match c ((PlacedClip _ _ _ _ _ _ y) y)))
+  (define (clip-y c) (.pc-y c))
+
+  (declare clip-media-start (PlacedClip -> Integer))
+  (define (clip-media-start c) (.pc-media-start c))
+
+  (declare clip-linked (PlacedClip -> Boolean))
+  (define (clip-linked c) (.pc-linked c))
 
   ;; An overlay placed on the timeline: the shell's tag, its track, its id, and its start and
   ;; duration in ticks. A duration of 0 or less means an overlay that starts after its scene
@@ -284,6 +395,38 @@ length when that is longer."
 
   (declare overlay-duration (PlacedOverlay -> Integer))
   (define (overlay-duration o) (match o ((PlacedOverlay _ _ _ _ d) d)))
+
+  ;; An audio clip placed on the timeline: the shell's tag, its kind ("narration" or "music"),
+  ;; its track, its id, and its start, duration and start in the media in ticks.
+  (define-struct PlacedAudio
+    (pa-tag Integer)
+    (pa-kind String)
+    (pa-track Integer)
+    (pa-id Integer)
+    (pa-start Integer)
+    (pa-duration Integer)
+    (pa-media-start Integer))
+
+  (declare audio-tag (PlacedAudio -> Integer))
+  (define (audio-tag a) (.pa-tag a))
+
+  (declare audio-kind (PlacedAudio -> String))
+  (define (audio-kind a) (.pa-kind a))
+
+  (declare audio-track (PlacedAudio -> Integer))
+  (define (audio-track a) (.pa-track a))
+
+  (declare audio-id (PlacedAudio -> Integer))
+  (define (audio-id a) (.pa-id a))
+
+  (declare audio-start (PlacedAudio -> Integer))
+  (define (audio-start a) (.pa-start a))
+
+  (declare audio-duration (PlacedAudio -> Integer))
+  (define (audio-duration a) (.pa-duration a))
+
+  (declare audio-media-start (PlacedAudio -> Integer))
+  (define (audio-media-start a) (.pa-media-start a))
 
   ;; A transition placed on a track: the track, Camtasia's name for it, its length in ticks,
   ;; and the ids of the clips on its left and right. 0 means no clip on that side: a
@@ -308,60 +451,83 @@ length when that is longer."
   (define (transition-right tr) (match tr ((PlacedTransition _ _ _ _ r) r)))
 
   ;; The whole placed timeline, as PLAN returns it.
-  (define-type Timeline
-    (Timeline (List PlacedClip) (List PlacedOverlay) (List PlacedTransition)))
+  (define-struct Timeline
+    (tl-clips (List PlacedClip))
+    (tl-overlays (List PlacedOverlay))
+    (tl-transitions (List PlacedTransition))
+    (tl-audio (List PlacedAudio))
+    (tl-tracks Integer))
 
   (declare plan-clips (Timeline -> (List PlacedClip)))
-  (define (plan-clips p) (match p ((Timeline cs _ _) cs)))
+  (define (plan-clips p) (.tl-clips p))
 
   (declare plan-overlays (Timeline -> (List PlacedOverlay)))
-  (define (plan-overlays p) (match p ((Timeline _ os _) os)))
+  (define (plan-overlays p) (.tl-overlays p))
 
   (declare plan-transitions (Timeline -> (List PlacedTransition)))
-  (define (plan-transitions p) (match p ((Timeline _ _ ts) ts)))
+  (define (plan-transitions p) (.tl-transitions p))
+
+  (declare plan-audio (Timeline -> (List PlacedAudio)))
+  (define (plan-audio p) (.tl-audio p))
 
   (declare plan-track-count (Timeline -> Integer))
   (define (plan-track-count p)
-    "How many tracks the plan uses: track 0 and every overlay track."
-    (+ 1 (fold max 0 (map overlay-track (plan-overlays p)))))
+    "How many tracks the plan uses. The shots' track always exists, even when it is empty."
+    (.tl-tracks p))
 
   ;; ------------------------------------------------------------------------------------------
-  ;; Track 0: shots and their transitions
+  ;; Shots and their transitions
 
-  (declare place-shot (Canvas * ResolvedShot * Integer * Integer -> PlacedClip))
-  (define (place-shot canvas shot id start-frame)
-    (PlacedClip id
-                (shot-source-id shot)
-                (frame-ticks canvas start-frame)
-                (frame-ticks canvas (shot-frames shot))
-                (framing-scale (shot-framing shot) (shot-width shot) (shot-height shot)
-                               (canvas-width canvas) (canvas-height canvas))
-                (shot-x shot)
-                (shot-y shot)))
+  ;; A shot with its place in frames: the shot, its length and its start.
+  (define-struct Slot
+    (sl-shot ResolvedShot)
+    (sl-frames Integer)
+    (sl-start Integer))
 
-  (declare item-count ((List :a) -> Integer))
-  (define (item-count xs) (fold (fn (n _x) (+ n 1)) 0 xs))
+  (declare slots-from ((List ResolvedShot) * (List Integer) * Integer -> (List Slot)))
+  (define (slots-from shots frames start)
+    (match (Tuple shots frames)
+      ((Tuple (Cons shot more) (Cons n ns)) (Cons (Slot shot n start) (slots-from more ns (+ start n))))
+      (_ Nil)))
 
-  (declare place-shots (Canvas * (List ResolvedShot) * Integer * Integer -> (List PlacedClip)))
-  (define (place-shots canvas shots id start-frame)
-    "SHOTS back to back from START-FRAME, numbered from ID."
-    (match shots
+  (declare id-width (ResolvedShot -> Integer))
+  (define (id-width shot)
+    "How many ids SHOT takes: three for a UnifiedMedia (wrapper, video, audio), else one."
+    (if (.rs-linked shot) 3 1))
+
+  (declare slots-width ((List Slot) -> Integer))
+  (define (slots-width slots) (fold + 0 (map (fn (s) (id-width (.sl-shot s))) slots)))
+
+  (declare number-slots ((List Slot) * Integer -> (List (Tuple Slot Integer))))
+  (define (number-slots slots id)
+    (match slots
       ((Nil) Nil)
-      ((Cons shot rest)
-       (Cons (place-shot canvas shot id start-frame)
-             (place-shots canvas rest (+ id 1) (+ start-frame (shot-frames shot)))))))
+      ((Cons s rest) (Cons (Tuple s id) (number-slots rest (+ id (id-width (.sl-shot s))))))))
 
-  (declare place-scene-shots (Canvas * (List ResolvedScene) * Integer * Integer
-                              -> (List PlacedClip)))
-  (define (place-scene-shots canvas scenes id start-frame)
+  (declare number-scenes ((List (Tuple ResolvedScene (List Slot))) * Integer
+                          -> (List (Tuple ResolvedScene (List (Tuple Slot Integer))))))
+  (define (number-scenes scenes id)
+    "Each scene's slots with their ids, counting up from ID across the scenes."
     (match scenes
       ((Nil) Nil)
-      ((Cons scene rest)
-       (let ((shots (scene-shots scene)))
-         (lst:append (place-shots canvas shots id start-frame)
-                     (place-scene-shots canvas rest (+ id (item-count shots))
-                                        (+ start-frame
-                                           (+ (scene-frames scene) (scene-gap-frames scene)))))))))
+      ((Cons (Tuple scene slots) rest)
+       (Cons (Tuple scene (number-slots slots id))
+             (number-scenes rest (+ id (slots-width slots)))))))
+
+  (declare place-slot (Canvas * Integer * (Tuple Slot Integer) -> PlacedClip))
+  (define (place-slot canvas track pair)
+    (match pair
+      ((Tuple s id)
+       (let ((shot (.sl-shot s)))
+         (PlacedClip id (.rs-tag shot) (.rs-source shot) track
+                     (frame-ticks canvas (.sl-start s))
+                     (frame-ticks canvas (.sl-frames s))
+                     (framing-scale (.rs-framing shot) (.rs-width shot) (.rs-height shot)
+                                    (canvas-width canvas) (canvas-height canvas))
+                     (.rs-x shot)
+                     (.rs-y shot)
+                     (frame-ticks canvas (.rs-media-start shot))
+                     (.rs-linked shot))))))
 
   (declare edge (Canvas * Integer * Transition * Integer * Integer -> (List PlacedTransition)))
   (define (edge canvas track tr left right)
@@ -371,34 +537,71 @@ length when that is longer."
       ((Transition name frames)
        (make-list (PlacedTransition track name (frame-ticks canvas frames) left right)))))
 
-  (declare shot-transitions (Canvas * Transition * (List ResolvedShot) * Integer
+  (declare slot-transitions (Canvas * Integer * Transition * (List (Tuple Slot Integer))
                              -> (List PlacedTransition)))
-  (define (shot-transitions canvas between shots id)
-    "The transitions of SHOTS, numbered from ID, in clip order: a shot's transition in, its
+  (define (slot-transitions canvas track between pairs)
+    "The transitions of a scene's numbered shots, in clip order: a shot's transition in, its
 transition out, then the transition across the cut to the next shot. BETWEEN is used for a cut
 only when neither shot at it sets its own transition there."
-    (match shots
+    (match pairs
       ((Nil) Nil)
-      ((Cons shot rest)
-       (let ((own (lst:append (edge canvas 0 (shot-transition-in shot) 0 id)
-                              (edge canvas 0 (shot-transition-out shot) id 0)))
+      ((Cons (Tuple s id) rest)
+       (let ((shot (.sl-shot s))
+             (own (lst:append (edge canvas track (.rs-in shot) 0 id)
+                              (edge canvas track (.rs-out shot) id 0)))
              (across (match rest
                        ((Nil) Nil)
-                       ((Cons following _)
-                        (if (or (transition-set? (shot-transition-out shot))
-                                (transition-set? (shot-transition-in following)))
+                       ((Cons (Tuple following following-id) _)
+                        (if (or (transition-set? (.rs-out shot))
+                                (transition-set? (.rs-in (.sl-shot following))))
                             Nil
-                            (edge canvas 0 between id (+ id 1)))))))
-         (lst:append own (lst:append across
-                                     (shot-transitions canvas between rest (+ id 1))))))))
+                            (edge canvas track between id following-id))))))
+         (lst:append own (lst:append across (slot-transitions canvas track between rest)))))))
 
-  (declare scene-transitions (Canvas * (List ResolvedScene) * Integer -> (List PlacedTransition)))
-  (define (scene-transitions canvas scenes id)
-    (match scenes
+  ;; ------------------------------------------------------------------------------------------
+  ;; Audio: narration and music
+
+  ;; An audio item with its place in frames: tag, start, length, and start in the media.
+  (define-struct Span
+    (sp-tag Integer)
+    (sp-start Integer)
+    (sp-frames Integer)
+    (sp-media Integer))
+
+  (declare voices-from ((List ResolvedVoice) * Integer -> (List Span)))
+  (define (voices-from voices at)
+    (match voices
       ((Nil) Nil)
-      ((Cons scene rest)
-       (lst:append (shot-transitions canvas (scene-between scene) (scene-shots scene) id)
-                   (scene-transitions canvas rest (+ id (item-count (scene-shots scene))))))))
+      ((Cons v rest)
+       (Cons (Span (.rv-tag v) at (.rv-frames v) 0) (voices-from rest (+ at (.rv-frames v)))))))
+
+  (declare music-span (Integer * ResolvedMusic -> Span))
+  (define (music-span total m)
+    "M placed in a video of TOTAL frames: from its start to its end or the video's end, but no
+longer than its media lasts."
+    (let ((end (if (< (.rm-end m) 0) total (.rm-end m))))
+      (Span (.rm-tag m) (.rm-start m) (min (- end (.rm-start m)) (.rm-available m)) (.rm-in m))))
+
+  (declare insert-span (Span * (List Span) -> (List Span)))
+  (define (insert-span item sorted)
+    "ITEM inserted into SORTED after every span that starts no later, so the sort is stable."
+    (match sorted
+      ((Nil) (make-list item))
+      ((Cons head rest)
+       (if (< (.sp-start item) (.sp-start head))
+           (Cons item sorted)
+           (Cons head (insert-span item rest))))))
+
+  (declare number-spans (Canvas * String * Integer * (List Span) * Integer -> (List PlacedAudio)))
+  (define (number-spans canvas kind track spans id)
+    (match spans
+      ((Nil) Nil)
+      ((Cons s rest)
+       (Cons (PlacedAudio (.sp-tag s) kind track id
+                          (frame-ticks canvas (.sp-start s))
+                          (frame-ticks canvas (.sp-frames s))
+                          (frame-ticks canvas (.sp-media s)))
+             (number-spans canvas kind track rest (+ id 1))))))
 
   ;; ------------------------------------------------------------------------------------------
   ;; Overlays: timing, track packing, ids and fades
@@ -414,23 +617,23 @@ only when neither shot at it sets its own transition there."
   (declare timed-end (Timed -> Integer))
   (define (timed-end x) (match x ((Timed _ s n _ _) (+ s n))))
 
-  (declare time-overlays ((List ResolvedScene) * Integer -> (List Timed)))
-  (define (time-overlays scenes start-frame)
-    "Every overlay of SCENES with its start and length in absolute frames, in document order."
-    (match scenes
-      ((Nil) Nil)
-      ((Cons scene rest)
-       (let ((scene-length (scene-frames scene))
-             (here (map (fn (o)
-                           (match o
-                             ((ResolvedOverlay tag start frames until-end fade-in fade-out)
-                              (Timed tag (+ start-frame start)
-                                     (if until-end (- scene-length start) frames)
-                                     fade-in fade-out))))
-                         (scene-overlays scene))))
-         (lst:append here
-                     (time-overlays rest (+ start-frame
-                                            (+ scene-length (scene-gap-frames scene)))))))))
+  (declare time-overlays ((List (Tuple ResolvedScene Integer)) -> (List Timed)))
+  (define (time-overlays scenes)
+    "Every overlay of SCENES (each with its start frame) with its start and length in absolute
+frames, in document order."
+    (lst:concatMap
+     (fn (pair)
+       (match pair
+         ((Tuple scene start-frame)
+          (let ((scene-length (scene-frames scene)))
+            (map (fn (o)
+                   (match o
+                     ((ResolvedOverlay tag start frames until-end fade-in fade-out)
+                      (Timed tag (+ start-frame start)
+                             (if until-end (- scene-length start) frames)
+                             fade-in fade-out))))
+                 (.sc-overlays scene))))))
+     scenes))
 
   (declare insert-by-start (Timed * (List Timed) -> (List Timed)))
   (define (insert-by-start item sorted)
@@ -479,15 +682,17 @@ frame of each track in use, track TRACK first; a track past the end of ENDS is f
   (define (on-track track assigned)
     (map snd (lst:filter (fn (pair) (== (fst pair) track)) assigned)))
 
-  (declare number-tracks (Canvas * (List (Tuple Integer Timed)) * Integer * Integer * Integer
-                          -> (Tuple (List PlacedOverlay) (List PlacedTransition))))
-  (define (number-tracks canvas assigned track last-track id)
-    "The overlays of tracks TRACK..LAST-TRACK, numbered from ID in track order, and their fades."
+  (declare number-tracks (Canvas * Integer * (List (Tuple Integer Timed)) * Integer * Integer
+                          * Integer -> (Tuple (List PlacedOverlay) (List PlacedTransition))))
+  (define (number-tracks canvas base assigned track last-track id)
+    "The overlays of overlay tracks TRACK..LAST-TRACK, which sit on timeline track BASE + n,
+numbered from ID in track order, and their fades."
     (if (> track last-track)
         (Tuple Nil Nil)
         (let ((items (on-track track assigned))
-              (placed (number-items canvas track items id))
-              (rest (number-tracks canvas assigned (+ track 1) last-track (+ id (item-count items)))))
+              (placed (number-items canvas (+ base track) items id))
+              (rest (number-tracks canvas base assigned (+ track 1) last-track
+                                   (+ id (item-count items)))))
           (Tuple (lst:append (fst placed) (fst rest))
                  (lst:append (snd placed) (snd rest))))))
 
@@ -518,16 +723,48 @@ frame of each track in use, track TRACK first; a track past the end of ENDS is f
   ;; ------------------------------------------------------------------------------------------
   ;; The whole plan
 
-  (declare plan (Canvas * (List ResolvedScene) * Integer -> Timeline))
-  (define (plan canvas scenes first-id)
-    "Place every shot of SCENES on track 0 and every overlay on the tracks above, with ids
-counting up from FIRST-ID in track order, and the transitions at their clip edges. Positions
-are counted in whole frames and converted to ticks per item, so no rounding error can build
-up along the timeline."
-    (let ((clips (place-scene-shots canvas scenes first-id 0))
-          (assigned (assign-tracks (sort-by-start (time-overlays scenes 0)) Nil))
-          (last-track (fold max 0 (map fst assigned)))
-          (numbered (number-tracks canvas assigned 1 last-track (+ first-id (item-count clips)))))
+  (declare plan (Canvas * (List ResolvedScene) * (List ResolvedMusic) * Integer -> Timeline))
+  (define (plan canvas scenes music first-id)
+    "Place everything, counting positions in whole frames and converting to ticks per item, so
+no rounding error can build up along the timeline. Tracks from the bottom: the narration (only
+when there is some), the shots, the overlays (each on the lowest track free for its whole
+time), then the music. Ids count up from FIRST-ID walking the tracks in that order, as Camtasia
+numbers them, and the transitions sit at their clip edges."
+    (let ((placed-scenes (lst:zip scenes (scene-starts scenes 0)))
+          (voices (lst:concatMap (fn (pair)
+                                   (match pair
+                                     ((Tuple scene start)
+                                      (voices-from (.sc-voices scene) (+ start (.sc-lead scene))))))
+                                 placed-scenes))
+          (shot-track (if (lst:null? voices) 0 1))
+          (voice-clips (number-spans canvas "narration" 0 voices first-id))
+          (shots-id (+ first-id (item-count voices)))
+          (numbered (number-scenes (map (fn (pair)
+                                          (match pair
+                                            ((Tuple scene start)
+                                             (Tuple scene (slots-from (.sc-shots scene)
+                                                                      (shot-frames-list scene)
+                                                                      start)))))
+                                        placed-scenes)
+                                   shots-id))
+          (clips (lst:concatMap (fn (pair) (map (fn (p) (place-slot canvas shot-track p)) (snd pair)))
+                                numbered))
+          (shot-transitions (lst:concatMap (fn (pair)
+                                             (slot-transitions canvas shot-track
+                                                               (.sc-between (fst pair)) (snd pair)))
+                                           numbered))
+          (overlays-id (+ shots-id (fold + 0 (map (fn (pair) (slots-width (map fst (snd pair))))
+                                                  numbered))))
+          (assigned (assign-tracks (sort-by-start (time-overlays placed-scenes)) Nil))
+          (last-overlay-track (fold max 0 (map fst assigned)))
+          (overlays (number-tracks canvas shot-track assigned 1 last-overlay-track overlays-id))
+          (music-track (+ shot-track (+ last-overlay-track 1)))
+          (music-spans (fold (fn (sorted m) (insert-span (music-span (total-frames scenes) m) sorted))
+                             Nil music))
+          (music-clips (number-spans canvas "music" music-track music-spans
+                                     (+ overlays-id (item-count (fst overlays))))))
       (Timeline clips
-            (fst numbered)
-            (lst:append (scene-transitions canvas scenes first-id) (snd numbered))))))
+                (fst overlays)
+                (lst:append shot-transitions (snd overlays))
+                (lst:append voice-clips music-clips)
+                (if (lst:null? music) music-track (+ music-track 1))))))

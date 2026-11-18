@@ -76,18 +76,22 @@
 
 (test valid-but-unimplemented-features-say-so
   ;; Each is legal cvir 0.1; slice 1 must refuse rather than silently drop it.
-  (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"a\"}]}")))
-                  'ir:cvir-unsupported "scenes[0].shots[0].duration"))
-  (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":\"auto\"}]}")))
-                  'ir:cvir-unsupported "scenes[0].shots[0].duration"))
+  (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":{\"until\":\"narration_end\"}}]}")))
+                  'ir:cvir-unsupported "scenes[0].shots[0].duration.until"))
+  (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":{\"until_word\":\"x\"}}]}")))
+                  'ir:cvir-unsupported "scenes[0].shots[0].duration.until_word"))
   (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"overlays\":[{\"kind\":\"arrow\"}],\"duration\":1}")))
                   'ir:cvir-unsupported "scenes[0].overlays[0].kind"))
   (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":1,\"transition_in\":{\"type\":\"ColorBurn\",\"params\":{}}}]}")))
                   'ir:cvir-unsupported "scenes[0].shots[0].transition_in.params"))
   (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"stock:sunrise\",\"duration\":1}]}")))
                   'ir:cvir-unsupported "scenes[0].shots[0].asset"))
-  (is (signals-at (lambda () (ir:parse-cvir "{\"cvir\":\"0.1\",\"title\":\"T\",\"canvas\":{},\"narration\":{\"segments\":[]},\"scenes\":[{\"duration\":1}]}"))
-                  'ir:cvir-unsupported "narration")))
+  (is (signals-at (lambda () (ir:parse-cvir "{\"cvir\":\"0.1\",\"title\":\"T\",\"canvas\":{},\"narration\":{\"voice\":{\"engine\":\"azure\"},\"segments\":[]},\"scenes\":[{\"duration\":1}]}"))
+                  'ir:cvir-unsupported "narration.voice.engine"))
+  (is (signals-at (lambda () (ir:parse-cvir "{\"cvir\":\"0.1\",\"title\":\"T\",\"canvas\":{},\"music\":[{\"asset\":\"m.wav\",\"loop\":true}],\"scenes\":[{\"duration\":1}]}"))
+                  'ir:cvir-unsupported "music[0].loop"))
+  (is (signals-at (lambda () (ir:parse-cvir (cvir "{\"shots\":[{\"asset\":\"a\",\"duration\":1,\"speed\":2}]}")))
+                  'ir:cvir-unsupported "scenes[0].shots[0].speed")))
 
 (test scene-length
   (let ((scenes (ir:video-scenes
