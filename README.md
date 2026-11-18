@@ -6,13 +6,16 @@ visible. (Until 2026-11-18 it was called camtasia-toolkit.)
 Generate Camtasia 2025 or Camtasia Editor (2027) projects from **cvir**, a JSON description of a video. Camtasia then only
 has to open the project and export it.
 
-## Status: slice 3, round-trip clean
+## Status: slice 4 (video, sound, narration), not yet checked in Camtasia
 
 Slice 1 compiled stills into a project that Camtasia 2025 opens and re-saves without changing
 the timeline (checked 2026-11-17). Slice 2 moved the timeline arithmetic into a typed Coalton
 core (`src/core.lisp`). Slice 3 added titles and transitions (checked in Camtasia 2025 on
 2026-11-17). Since decision C3 Theia writes projects exactly as Camtasia 2025 saves them: a
-re-save changes only the thumbnail, the canvas zoom and the title (round 3, 2026-11-17).
+re-save changes only the thumbnail, the canvas zoom and the title (round 3, 2026-11-17), and the
+same holds for Camtasia Editor projects (`"target": "camtasia-editor"`, round 4, 2026-11-18).
+Slice 4 added video, sound, narration spoken by Audiate, and music; round 5 checks it in
+Camtasia.
 
 Supported:
 
@@ -29,11 +32,24 @@ Supported:
   scene (default: until the scene ends), and `fade_in`/`fade_out`. Overlays that overlap in time
   go on separate tracks above the photos;
 - top-level `styles` with `font`, `size`, `weight` (regular or bold), `color`,
-  `outline {color, width}`, `align`, `box [width, height]` and `extends`.
+  `outline {color, width}`, `align`, `box [width, height]` and `extends`;
+- **video shots** (MP4, MOV, M4V): `in` (seconds into the video), `audio` `"mute"` (the
+  default) or `"keep"` (Camtasia's linked video and sound), and `gain_db` for kept sound;
+- **automatic shot lengths**: a shot without a `duration` (or with `"auto"`) shares the scene's
+  spare time with the other automatic shots in proportion to its `weight`; a video shot can
+  last `{"until": "media_end"}`;
+- **narration**: top-level `narration` with a `voice` (`{"engine": "audiate", "id": ...}`, ids
+  from Audiate's `--list-voices`, or `{"engine": "file"}` for recordings) and `segments` of
+  `text` to speak or an `audio` recording, each with an `id` and optional `gain`. A scene speaks
+  segments by id (`"narration": "N1"` or a list) after its `lead_in` and before its `pad`, and
+  lasts as long as that takes. Narration goes on the bottom track. Text is spoken by Audiate's
+  headless command line and cached under `~/.theia/cache/tts/`, so a rebuild costs no quota;
+- **music**: top-level `music` beds (WAV) with `start`, `end` (default: the end of the video),
+  `in`, `gain_db`, `fade_in` and `fade_out`, on the top track.
 
-Any other cvir 0.1 feature (narration, music, captions, image and shape overlays, text runs
-with their own styles, behaviors, video, motion) is **refused** with a `not supported yet`
-error naming the JSON path. Nothing is silently dropped.
+Any other cvir 0.1 feature (captions, word anchors, music ducking and looping, MP3, image and
+shape overlays, text runs with their own styles, behaviors, motion, speed) is **refused** with a
+`not supported yet` error naming the JSON path. Nothing is silently dropped.
 
 The schema for the whole of cvir 0.1 is [`docs/cvir.schema.json`](docs/cvir.schema.json).
 

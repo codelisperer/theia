@@ -55,6 +55,13 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
   empty `parameters` on the timeline, each track and each source track, `tag 0` on each source
   track, and `HardlinkProjectMedia false` in the metadata (Bob's Editor Save As, 2026-11-18).
   Both have a golden file. Check new kinds of clip in both versions.
+- Slice 4 (2026-11-18): tracks bottom to top are narration (only if any), shots, overlays,
+  music. A video that keeps its sound is a UnifiedMedia (wrapper, VMFile, AMFile: three ids);
+  key orders come from Camtasia's own saves (round-1 T2, Bob's FF project). Media probing is
+  ours (`probe.lisp`): WAV in samples, containers in milliseconds, display width from `pasp`.
+  Narration goes through `narrate:speak` (Audiate CLI, cached); tests bind
+  `narrate:*synthesizer*` to a fake, so nothing at test time needs Audiate. Running the real
+  CLI uses Bob's TechSmith quota: Bob allowed it on 2026-11-18; keep it to real builds.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
   `(theia/tests::update-golden)`, and the golden diff is reviewed in the same commit.
