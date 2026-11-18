@@ -1,8 +1,8 @@
 ;;;; time-tests.lisp --- ticks and frame snapping.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite time-suite :in camtasia-toolkit)
+(def-suite time-suite :in theia)
 (in-suite time-suite)
 
 (test one-second-is-the-edit-rate

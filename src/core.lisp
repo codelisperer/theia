@@ -16,7 +16,7 @@
 ;;;; inspects these types itself. It calls the MAKE-* functions and the accessors, which take
 ;;;; and return Integer, F64, String, Boolean and List only.
 
-(cl:in-package #:camtasia-toolkit/core)
+(cl:in-package #:theia/core)
 
 (named-readtables:in-readtable coalton:coalton)
 

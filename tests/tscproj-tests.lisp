@@ -1,8 +1,8 @@
 ;;;; tscproj-tests.lisp --- the pure compiler.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite tscproj-suite :in camtasia-toolkit)
+(def-suite tscproj-suite :in theia)
 (in-suite tscproj-suite)
 
 (defun compile-json (cvir-string sources)

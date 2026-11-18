@@ -1,20 +1,20 @@
-;;;; package.lisp --- camtasia-toolkit test package and root suite.
+;;;; package.lisp --- theia test package and root suite.
 
-(cl:defpackage #:camtasia-toolkit/tests
+(cl:defpackage #:theia/tests
   (:use #:cl #:fiveam)
-  (:local-nicknames (#:ir #:camtasia-toolkit/ir)
-                    (#:tm #:camtasia-toolkit/time)
-                    (#:probe #:camtasia-toolkit/probe)
-                    (#:png #:camtasia-toolkit/png)
-                    (#:tsc #:camtasia-toolkit/tscproj)
-                    (#:core #:camtasia-toolkit/core)
+  (:local-nicknames (#:ir #:theia/ir)
+                    (#:tm #:theia/time)
+                    (#:probe #:theia/probe)
+                    (#:png #:theia/png)
+                    (#:tsc #:theia/tscproj)
+                    (#:core #:theia/core)
                     (#:boundary #:aion/boundary)
-                    (#:j #:camtasia-toolkit/json)
-                    (#:build #:camtasia-toolkit/build)
+                    (#:j #:theia/json)
+                    (#:build #:theia/build)
                     (#:fs #:aion/fs)
                     (#:jzon #:com.inuoe.jzon))
-  (:export #:camtasia-toolkit))
+  (:export #:theia))
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite camtasia-toolkit :description "All camtasia-toolkit tests.")
+(def-suite theia :description "All theia tests.")

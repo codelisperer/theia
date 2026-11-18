@@ -1,4 +1,4 @@
-;;;; packages.lisp --- camtasia-toolkit package definitions.
+;;;; packages.lisp --- theia package definitions.
 ;;;;
 ;;;; Package-per-module; :local-nicknames over long prefixes.
 ;;;;
@@ -10,21 +10,21 @@
 ;;;;   json     ordered JSON objects for jzon (key order matches Camtasia's own files)
 ;;;;   tscproj  pure compiler: validated IR + probed sources -> .tscproj JSON tree
 ;;;;   build    the effectful shell: resolve asset paths, probe, copy media, write the bundle
-;;;;   camtasia-toolkit   the CLI
+;;;;   theia   the CLI
 
-(cl:defpackage #:camtasia-toolkit/json
+(cl:defpackage #:theia/json
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon))
   (:documentation "Ordered JSON objects, written by jzon in the order they were built.")
   (:export #:jobj #:jobj-p #:jobj-pairs #:obj #:arr #:jget #:write-json-file #:to-json-string))
 
-(cl:defpackage #:camtasia-toolkit/time
+(cl:defpackage #:theia/time
   (:use #:cl)
   (:documentation "Camtasia's timeline unit: 705,600,000 ticks per second, snapped to frames.")
   (:export #:+edit-rate+ #:supported-fps-p #:ticks-per-frame #:seconds->frames
            #:frames->ticks #:seconds->ticks))
 
-(cl:defpackage #:camtasia-toolkit/core
+(cl:defpackage #:theia/core
   (:use #:coalton #:coalton-prelude)
   (:local-nicknames (#:lst #:coalton-library/list))
   (:documentation "The typed core, in Coalton and free of IO: resolved scenes (whole frames,
@@ -41,10 +41,10 @@ and reads its values only through the MAKE-* functions and the accessors exporte
            #:transition-track #:transition-name #:transition-ticks #:transition-left
            #:transition-right))
 
-(cl:defpackage #:camtasia-toolkit/ir
+(cl:defpackage #:theia/ir
   (:use #:cl)
   (:local-nicknames (#:jzon #:com.inuoe.jzon)
-                    (#:tm #:camtasia-toolkit/time))
+                    (#:tm #:theia/time))
   (:documentation "The cvir authoring IR: parse a cvir JSON document and validate it into
 structs. Anything malformed signals CVIR-ERROR naming the JSON path; anything valid in cvir 0.1
 that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
@@ -69,47 +69,47 @@ that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
            #:framing #:make-framing #:framing-kind #:framing-scale #:framing-x #:framing-y
            #:shot-asset-src #:shots-length #:scene-length))
 
-(cl:defpackage #:camtasia-toolkit/probe
+(cl:defpackage #:theia/probe
   (:use #:cl)
   (:documentation "Media facts read straight from file headers (no external tools).")
   (:export #:probe-error #:image-dimensions #:image-file-p))
 
-(cl:defpackage #:camtasia-toolkit/png
+(cl:defpackage #:theia/png
   (:use #:cl)
   (:documentation "A tiny PNG writer for generated test and demo media.")
   (:export #:write-png #:png-octets #:framed-card #:crc32 #:adler32))
 
-(cl:defpackage #:camtasia-toolkit/tscproj
+(cl:defpackage #:theia/tscproj
   (:use #:cl)
-  (:local-nicknames (#:ir #:camtasia-toolkit/ir)
-                    (#:tm #:camtasia-toolkit/time)
-                    (#:core #:camtasia-toolkit/core)
+  (:local-nicknames (#:ir #:theia/ir)
+                    (#:tm #:theia/time)
+                    (#:core #:theia/core)
                     (#:boundary #:aion/boundary)
-                    (#:j #:camtasia-toolkit/json))
+                    (#:j #:theia/json))
   (:documentation "Pure compiler from a validated IR plus probed sources to the Camtasia 2025
 .tscproj v9.0 JSON tree. No IO: file facts arrive in SOURCE structs.")
   (:export #:source #:make-source #:source-src #:source-file-name #:source-width
            #:source-height #:source-last-mod #:source-time-added
            #:compile-project #:framing-scale-factor))
 
-(cl:defpackage #:camtasia-toolkit/build
+(cl:defpackage #:theia/build
   (:use #:cl)
-  (:local-nicknames (#:ir #:camtasia-toolkit/ir)
-                    (#:probe #:camtasia-toolkit/probe)
-                    (#:tsc #:camtasia-toolkit/tscproj)
-                    (#:j #:camtasia-toolkit/json)
+  (:local-nicknames (#:ir #:theia/ir)
+                    (#:probe #:theia/probe)
+                    (#:tsc #:theia/tscproj)
+                    (#:j #:theia/json)
                     (#:path #:aion/path)
                     (#:fs #:aion/fs)
-                    (#:png #:camtasia-toolkit/png)
+                    (#:png #:theia/png)
                     (#:log #:aion/log))
   (:documentation "The effectful shell: read the IR, resolve and probe media, copy it into the
 bundle and write NAME.tscproj/NAME.tscproj.")
   (:export #:build-project #:project-name #:sanitize-name #:write-demo #:+demo-cvir+))
 
-(cl:defpackage #:camtasia-toolkit
+(cl:defpackage #:theia
   (:use #:cl)
   (:local-nicknames (#:env #:cons/env)
-                    (#:ir #:camtasia-toolkit/ir)
-                    (#:build #:camtasia-toolkit/build))
-  (:documentation "camtasia-toolkit: generate Camtasia projects from cvir JSON.")
+                    (#:ir #:theia/ir)
+                    (#:build #:theia/build))
+  (:documentation "theia: generate Camtasia projects from cvir JSON.")
   (:export #:version #:main #:cli-command #:run-cli #:demo))

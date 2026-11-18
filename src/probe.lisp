@@ -8,7 +8,7 @@
 ;;;; "rotate 90" tag reports its stored size here. Whether Camtasia honours the tag is an open
 ;;;; experiment, so this module reports what is stored.
 
-(cl:in-package #:camtasia-toolkit/probe)
+(cl:in-package #:theia/probe)
 
 (define-condition probe-error (error)
   ((pathname :initarg :pathname :reader probe-error-pathname)

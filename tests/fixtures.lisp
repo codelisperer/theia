@@ -1,10 +1,10 @@
 ;;;; fixtures.lisp --- generated media and helpers. No real media lives in the repository.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
 (defmacro with-temp-dir ((var) &body body)
   "Run BODY with VAR bound to a fresh empty directory, deleted afterwards."
-  `(let ((,var (fs:make-temporary-directory "ctk-test")))
+  `(let ((,var (fs:make-temporary-directory "theia-test")))
      (unwind-protect (progn ,@body)
        (fs:delete-tree ,var :if-does-not-exist :ignore))))
 

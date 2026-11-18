@@ -1,8 +1,8 @@
 ;;;; ir-tests.lisp --- cvir parsing and validation.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite ir-suite :in camtasia-toolkit)
+(def-suite ir-suite :in theia)
 (in-suite ir-suite)
 
 (defparameter +one-shot+ "{\"shots\":[{\"asset\":\"a\",\"duration\":2}]}")

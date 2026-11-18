@@ -1,4 +1,4 @@
-# CLAUDE.md -- camtasia-toolkit
+# CLAUDE.md -- Theia (formerly camtasia-toolkit)
 
 Project constitution for Claude-enabled editors. Always loaded, so keep it light: anything
 not specific to THIS project belongs in AGENTS.md, not here.
@@ -11,7 +11,7 @@ the no-AI-trailer rule for commits. Follow it; do not restate it here.
 
 ## What this is
 
-camtasia-toolkit compiles **cvir**, a JSON description of a video (canvas, assets, scenes,
+Theia compiles **cvir**, a JSON description of a video (canvas, assets, scenes,
 shots; schema in `docs/cvir.schema.json`), into a Camtasia 2025 project bundle
 (`NAME.tscproj/` folder holding the media and the `NAME.tscproj` JSON). Camtasia then only has
 to open and export it. Pipeline: `ir` (parse and validate) → `build` (resolve, probe, copy:
@@ -52,4 +52,4 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
   extra parameters aren't known yet; add them to that table when a re-save shows them.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
-  `(camtasia-toolkit/tests::update-golden)`, and the golden diff is reviewed in the same commit.
+  `(theia/tests::update-golden)`, and the golden diff is reviewed in the same commit.

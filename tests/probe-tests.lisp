@@ -1,8 +1,8 @@
 ;;;; probe-tests.lisp --- image headers, and the PNG writer that feeds them.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite probe-suite :in camtasia-toolkit)
+(def-suite probe-suite :in theia)
 (in-suite probe-suite)
 
 (test png-dimensions

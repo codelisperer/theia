@@ -1,8 +1,8 @@
 ;;;; titles-tests.lisp --- slice 3: text overlays, styles and transitions, from cvir to JSON.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite titles-suite :in camtasia-toolkit)
+(def-suite titles-suite :in theia)
 (in-suite titles-suite)
 
 (defun cvir-with-styles (styles-json &rest scenes-json)

@@ -1,8 +1,8 @@
 ;;;; core-tests.lisp --- the typed Coalton core, called the way the shell calls it.
 
-(cl:in-package #:camtasia-toolkit/tests)
+(cl:in-package #:theia/tests)
 
-(def-suite core-suite :in camtasia-toolkit)
+(def-suite core-suite :in theia)
 (in-suite core-suite)
 
 (defconstant +f+ 23520000 "Ticks in one frame at 30 fps.")
