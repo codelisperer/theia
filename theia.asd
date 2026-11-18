@@ -45,6 +45,7 @@
                              (:file "core-tests")
                              (:file "tscproj-tests")
                              (:file "titles-tests")
+                             (:file "shapes-tests")
                              (:file "build-tests")
                              (:file "av-tests")
                              (:file "golden-tests"))))

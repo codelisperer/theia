@@ -62,6 +62,15 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
   Narration goes through `narrate:speak` (Audiate CLI, cached); tests bind
   `narrate:*synthesizer*` to a fake, so nothing at test time needs Audiate. Running the real
   CLI uses Bob's TechSmith quota: Bob allowed it on 2026-11-18; keep it to real builds.
+- Slice 5 (2026-11-18): shapes and lines are "remix" callouts with the def keys of Camtasia's
+  own templates (`_analysis/shape-callouts.md` in Bob's Camtasia folder); a line is an `arrow`
+  with no head or tail, drawn from the clip's position to `tail-x/y`. Clips on one track can't
+  overlap in time, so a shape with text and a tree are a `Group` clip with one inner track per
+  piece (edges, then circles, then labels), as the templates package shapes. A group takes
+  several ids (`ResolvedOverlay`'s last field), its own first, then its pieces bottom track up.
+  The tree layout is in the core (`tree-columns`, `tree-positions`): in-order rank for the
+  column, depth for the row. How Camtasia reads `tail-x/y` and whether a generated Group
+  re-saves cleanly are what round 6/7 check; adjust `line-def` and `group-clip` from the diff.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
   `(theia/tests::update-golden)`, and the golden diff is reviewed in the same commit.

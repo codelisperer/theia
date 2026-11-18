@@ -238,7 +238,7 @@
     "overlay": {
       "type": "object", "required": ["kind"], "additionalProperties": false,
       "properties": {
-        "kind": { "enum": ["text", "image", "video", "pip", "arrow", "shape", "blur", "library"] },
+        "kind": { "enum": ["text", "image", "video", "pip", "arrow", "shape", "line", "tree", "blur", "library"] },
         "text": { "oneOf": [ { "type": "string" }, { "type": "array", "items": {
           "oneOf": [ { "type": "string" }, { "type": "object", "required": ["t"], "properties": {
             "t": { "type": "string" }, "style": { "type": "string" } } } ] } } ] },
@@ -246,11 +246,24 @@
         "asset": { "type": "string" },
         "library": { "type": "string", "description": "Installed library item, e.g. 'Lower Thirds/Modern 03'" },
         "fields": { "type": "object", "additionalProperties": { "type": "string" } },
-        "shape": { "enum": ["rectangle", "rounded-rectangle", "ellipse", "highlight"] },
+        "shape": { "enum": ["rectangle", "rounded-rectangle", "ellipse", "triangle", "highlight"] },
         "from": { "$ref": "#/$defs/position" }, "to": { "$ref": "#/$defs/position" },
         "color": { "$ref": "#/$defs/color" }, "thickness": { "type": "number" },
         "rect": { "type": "array", "items": { "type": "number" }, "minItems": 4, "maxItems": 4,
-                  "description": "x, y, w, h px from canvas centre (+y up) for blur/shape" },
+                  "description": "Centre x, y from canvas centre (+y up), then width, height, in px: the shape, or the area a tree fills" },
+        "outline": { "type": "object", "additionalProperties": false, "properties": {
+          "color": { "$ref": "#/$defs/color" }, "width": { "type": "number", "minimum": 0 } } },
+        "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/treeNode" },
+                   "description": "A tree's nodes in the order they appear, the root first and each parent before its children" },
+        "node": { "type": "object", "additionalProperties": false, "properties": {
+          "size": { "type": "number", "exclusiveMinimum": 0, "description": "Circle diameter in px; default: fitted to the area" },
+          "color": { "$ref": "#/$defs/color" },
+          "outline": { "type": "object", "additionalProperties": false, "properties": {
+            "color": { "$ref": "#/$defs/color" }, "width": { "type": "number", "minimum": 0 } } } } },
+        "edge": { "type": "object", "additionalProperties": false, "properties": {
+          "color": { "$ref": "#/$defs/color" }, "thickness": { "type": "number", "exclusiveMinimum": 0 } } },
+        "every": { "type": "number", "minimum": 0, "default": 1,
+                   "description": "Seconds between one tree node appearing and the next; 0 shows them all at once" },
         "position": { "$ref": "#/$defs/position" },
         "framing": { "$ref": "#/$defs/framing" },
         "start": { "$ref": "#/$defs/time", "default": 0 },
@@ -259,6 +272,17 @@
         "fade_in": { "type": "number" }, "fade_out": { "type": "number" },
         "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } },
         "hotspot": { "$ref": "#/$defs/hotspot" },
+        "note": { "type": "string" }
+      }
+    },
+    "treeNode": {
+      "type": "object", "required": ["id"], "additionalProperties": false,
+      "properties": {
+        "id": { "type": ["string", "integer"] },
+        "label": { "type": "string", "description": "Text in the circle; default: the id" },
+        "parent": { "type": ["string", "integer", "null"], "description": "The parent's id; null or missing for the root" },
+        "side": { "enum": ["left", "right"] },
+        "at": { "type": "number", "minimum": 0, "description": "Seconds after the tree starts when this node appears" },
         "note": { "type": "string" }
       }
     },

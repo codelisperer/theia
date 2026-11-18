@@ -25,8 +25,8 @@
                    (mapcar (lambda (v) (apply #'core:make-voice v)) voices)
                    lead pad))
 
-(defun text-at (tag start &key (frames 0) (until-end (zerop frames)) (fade-in 0) (fade-out 0))
-  (core:make-overlay tag start frames until-end fade-in fade-out))
+(defun text-at (tag start &key (frames 0) (until-end (zerop frames)) (fade-in 0) (fade-out 0) (ids 1))
+  (core:make-overlay tag start frames until-end fade-in fade-out ids))
 
 (defun planned (scenes &optional (first-id 10) music)
   "SCENES planned from FIRST-ID. MUSIC is (tag start end in available) lists."
