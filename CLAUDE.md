@@ -50,6 +50,11 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
   scale goes before crop, colour channels are rounded to 15 significant digits, and a Dissolve
   gets `Offset.x`/`Offset.y` (`*transition-parameters*` in `tscproj.lisp`). Other transitions'
   extra parameters aren't known yet; add them to that table when a re-save shows them.
+- Two targets, per project (cvir `"target"`, or `--target` on the CLI): `camtasia-2025` (format
+  9.0, the default) and `camtasia-2027` alias `camtasia-editor` (format 10.0). 10.0 is 9.0 plus
+  empty `parameters` on the timeline, each track and each source track, `tag 0` on each source
+  track, and `HardlinkProjectMedia false` in the metadata (Bob's Editor Save As, 2026-11-18).
+  Both have a golden file. Check new kinds of clip in both versions.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
   `(theia/tests::update-golden)`, and the golden diff is reviewed in the same commit.

@@ -51,7 +51,8 @@ that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
   (:export #:cvir-error #:cvir-error-path #:cvir-error-message #:cvir-unsupported
            #:fail #:unsupported #:path-key #:path-index
            #:parse-cvir #:parse-cvir-file
-           #:video #:video-title #:video-description #:video-asset-root #:video-canvas
+           #:video #:video-title #:video-description #:video-target #:video-asset-root #:video-canvas
+           #:parse-target #:*targets*
            #:video-assets #:video-scenes
            #:canvas #:canvas-width #:canvas-height #:canvas-fps #:canvas-background
            #:canvas-loudness #:canvas-normalize

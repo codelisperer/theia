@@ -42,6 +42,17 @@ bundle."
   "X as a double: Camtasia writes these fields as JSON reals (1920.0, not 1920)."
   (float x 1d0))
 
+(defun target-format (target)
+  "TARGET's project format version and authoring client version, as Camtasia writes them."
+  (ecase target
+    (:camtasia-2025 (values "9.0" "2025.0.1"))
+    (:camtasia-2027 (values "10.0" "2027.0.0"))))
+
+(defun when-2027 (target value)
+  "VALUE for a Camtasia 2027 (format 10.0) project, :OMIT for 2025. Format 10.0 adds a few
+always-empty keys (Bob's Save As of our round-3 project in the Camtasia Editor, 2026-11-18)."
+  (if (eq target :camtasia-2027) value :omit))
+
 (defun base-name (file-name)
   "FILE-NAME without its last extension: Camtasia's clip 'ident'."
   (let ((dot (position #\. file-name :from-end t)))
@@ -206,8 +217,8 @@ IR overlays its tags index."
   "RGBA, a list of four 0-255 integers, as a JSON array."
   (apply #'j:arr rgba))
 
-(defun image-source-entry (id source)
-  "The sourceBin entry for SOURCE, a still image, as Camtasia 2025 writes one."
+(defun image-source-entry (id source target)
+  "The sourceBin entry for SOURCE, a still image, as Camtasia writes one for TARGET."
   (let ((rect (j:arr 0 0 (source-width source) (source-height source))))
     (j:obj "id" id
            "src" (source-file-name source)
@@ -224,7 +235,9 @@ IR overlays its tags index."
                                         ;; "Not measured" sentinels; a still has no audio.
                                         "integratedLUFS" 100d0
                                         "peakLevel" -1d0
-                                        "metaData" (format nil "~A;" (source-file-name source))))
+                                        "tag" (when-2027 target 0)
+                                        "metaData" (format nil "~A;" (source-file-name source))
+                                        "parameters" (when-2027 target (j:obj))))
            "metadata" (j:obj "timeAdded" (source-time-added source)))))
 
 (defun clip-metadata ()
@@ -426,17 +439,21 @@ its transitions."
                                       :collect (transition-json transition))))
              (j:obj "trackIndex" track
                     "medias" (coerce medias 'simple-vector)
-                    "transitions" (if transitions (coerce transitions 'simple-vector) :omit))))
+                    "transitions" (if transitions (coerce transitions 'simple-vector) :omit)
+                    "parameters" (when-2027 (ir:video-target video) (j:obj)))))
      'simple-vector)))
 
 (defun compile-project (video sources &key (date "") (title (ir:video-title video)))
-  "The .tscproj JSON tree for VIDEO. SOURCES lists the probed files in sourceBin order; DATE is
-the metadata timestamp string. Pure: everything it needs from the outside arrives as arguments."
-  (let* ((canvas (ir:video-canvas video))
+  "The .tscproj JSON tree for VIDEO, in the format of VIDEO's target. SOURCES lists the probed
+files in sourceBin order; DATE is the metadata timestamp string. Pure: everything it needs from
+the outside arrives as arguments."
+  (let* ((target (ir:video-target video))
+         (canvas (ir:video-canvas video))
          (fps (ir:canvas-fps canvas))
          (n (length sources))
          (timeline-id (1+ n)))
     (multiple-value-bind (plan overlays) (plan-video video sources (+ n 2))
+     (multiple-value-bind (format-version client-version) (target-format target)
       (j:obj "title" title
              "description" (ir:video-description video)
              "author" ""
@@ -447,12 +464,12 @@ the metadata timestamp string. Pure: everything it needs from the outside arrive
              "allowSubFrameEditing" nil
              "width" (d (ir:canvas-width canvas))
              "height" (d (ir:canvas-height canvas))
-             "version" "9.0"
+             "version" format-version
              "editRate" tm:+edit-rate+
              "authoringClientName" (j:obj "name" "Camtasia" "platform" "Windows"
-                                          "version" "2025.0.1")
+                                          "version" client-version)
              "sourceBin" (coerce (loop :for source :in sources :for id :from 1
-                                       :collect (image-source-entry id source))
+                                       :collect (image-source-entry id source target))
                                  'simple-vector)
              "timeline" (j:obj "id" timeline-id
                                "sceneTrack" (j:obj "scenes"
@@ -462,6 +479,7 @@ the metadata timestamp string. Pure: everything it needs from the outside arrive
                                "trackAttributes" (coerce (loop :repeat (core:plan-track-count plan)
                                                                :collect (track-attributes))
                                                          'simple-vector)
+                               "parameters" (when-2027 target (j:obj))
                                "captionAttributes" (caption-attributes)
                                "gain" 1d0
                                "legacyAttenuateAudioMix" nil
@@ -469,6 +487,7 @@ the metadata timestamp string. Pure: everything it needs from the outside arrive
              "metadata" (j:obj "AutoSaveFile" ""
                                "CanvasZoom" (j:obj "type" "int" "value" 60)
                                "Date" date
+                               "HardlinkProjectMedia" (when-2027 target (j:obj "type" "bool" "value" nil))
                                "IsAutoSave" (j:obj "type" "bool" "value" nil)
                                "IsStandalone" (j:obj "type" "bool" "value" t)
                                "Language" "ENU"
@@ -478,4 +497,4 @@ the metadata timestamp string. Pure: everything it needs from the outside arrive
                                "RulerShowing" (j:obj "type" "bool" "value" nil)
                                "Title" title
                                "audioNarrationNotes" ""
-                               "calloutStyle" "Basic")))))
+                               "calloutStyle" "Basic"))))))

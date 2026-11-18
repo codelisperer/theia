@@ -123,3 +123,17 @@ order, and jzon inserts in document order)."
     (is (equal '("Offset.x" "Offset.y" "bypass")
                (subseq (keys-in-order (jpath track "transitions" 0 "attributes")) 0 3))
         "a Dissolve's Offset comes before the common attributes")))
+
+(test the-target-picks-the-project-format
+  (flet ((version (target)
+           (let ((p (compile-json (format nil "{\"cvir\":\"0.1\",\"title\":\"T\",~@[\"target\":\"~A\",~]\"canvas\":{},\"scenes\":[{\"duration\":1}]}"
+                                          target)
+                                  '())))
+             (list (gethash "version" p) (jpath p "authoringClientName" "version")
+                   (nth-value 1 (gethash "parameters" (gethash "timeline" p)))))))
+    (is (equal '("9.0" "2025.0.1" nil) (version nil)) "Camtasia 2025 by default")
+    (is (equal '("9.0" "2025.0.1" nil) (version "camtasia-2025")))
+    (is (equal '("10.0" "2027.0.0" t) (version "camtasia-2027")))
+    (is (equal '("10.0" "2027.0.0" t) (version "camtasia-editor")) "the Editor is Camtasia 2027"))
+  (is (signals-at (lambda () (ir:parse-cvir "{\"cvir\":\"0.1\",\"title\":\"T\",\"target\":\"camtasia-9\",\"canvas\":{},\"scenes\":[{\"duration\":1}]}"))
+                  'ir:cvir-error "target")))

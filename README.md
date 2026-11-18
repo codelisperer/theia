@@ -3,7 +3,7 @@
 Named for the Titaness of sight and shining light, a daughter of Ouranos: Theia makes things
 visible. (Until 2026-11-18 it was called camtasia-toolkit.)
 
-Generate Camtasia 2025 projects from **cvir**, a JSON description of a video. Camtasia then only
+Generate Camtasia 2025 or Camtasia Editor (2027) projects from **cvir**, a JSON description of a video. Camtasia then only
 has to open the project and export it.
 
 ## Status: slice 3, round-trip clean

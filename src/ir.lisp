@@ -180,6 +180,7 @@ a cut). OVERLAYS are drawn above the shots."
   "A whole cvir document."
   (title "" :type string)
   (description "" :type string)
+  (target :camtasia-2025 :type keyword)
   (asset-root nil :type (or null string))
   (canvas (make-canvas) :type canvas)
   (assets '() :type list)
@@ -204,10 +205,22 @@ ASSET itself, taken as an inline path."
 ;;; Parsers, one per cvir object
 
 (defparameter *top-level-keys*
-  '("cvir" "title" "description" "asset_root" "canvas" "assets" "styles" "narration" "music"
-    "captions" "scenes" "markers" "export"))
+  '("cvir" "title" "description" "target" "asset_root" "canvas" "assets" "styles" "narration"
+    "music" "captions" "scenes" "markers" "export"))
 (defparameter *top-level-supported*
-  '("cvir" "title" "description" "asset_root" "canvas" "assets" "styles" "scenes"))
+  '("cvir" "title" "description" "target" "asset_root" "canvas" "assets" "styles" "scenes"))
+
+(defparameter *targets*
+  '(("camtasia-2025" . :camtasia-2025)
+    ("camtasia-2027" . :camtasia-2027)
+    ("camtasia-editor" . :camtasia-2027))
+  "The Camtasia versions a project can be written for, by the names cvir and the CLI accept.
+camtasia-editor is the product name of Camtasia 2027 (version 27).")
+
+(defun parse-target (name path)
+  "The target keyword for NAME, or a CVIR-ERROR at PATH naming the accepted values."
+  (or (cdr (assoc name *targets* :test #'string-equal))
+      (fail path "unknown target ~S; use one of ~{~S~^, ~}" name (mapcar #'car *targets*))))
 
 (defparameter *canvas-keys* '("width" "height" "fps" "background" "loudness" "normalize"))
 
@@ -600,6 +613,9 @@ followed and the defaults filled in."
                   (push id seen)))
     (make-video :title (field document "title" "" :type :string :required t)
                 :description (field document "description" "" :type :string :default "")
+                :target (parse-target (field document "target" "" :type :string
+                                                                  :default "camtasia-2025")
+                                      "target")
                 :asset-root (field document "asset_root" "" :type :string)
                 :canvas canvas :assets assets :styles styles :scenes scenes)))
 
