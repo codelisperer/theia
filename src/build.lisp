@@ -109,11 +109,25 @@ and SEGMENT the narration segment it speaks, if any."
                           :sound nil)))))
 
 (defun spoken-file (video segment at)
-  "The cached WAV of SEGMENT's text, spoken now if it is not cached yet."
+  "The cached WAV of SEGMENT's text, spoken now if it is not cached yet, and as a second value
+the pathname of its words file."
   (let ((voice (or (ir:segment-voice segment) (ir:narration-voice (ir:video-narration video)))))
-    (handler-case (values (narrate:speak (ir:segment-text segment) (ir:voice-id voice)))
+    (handler-case (narrate:speak (ir:segment-text segment) (ir:voice-id voice))
       (narrate:narration-error (e)
         (error 'ir:cvir-error :path at :message (princ-to-string e))))))
+
+(defun read-words (pathname at)
+  "The words of an Audiate words file ({duration, text, words: [{word, start, end}]}) as
+(text start end) lists, times in seconds rounded to the millisecond."
+  (flet ((seconds (x) (/ (round (* (rational x) 1000)) 1000)))
+    (handler-case
+        (let ((json (with-open-file (in pathname :external-format :utf-8) (jzon:parse in))))
+          (loop :for w :across (gethash "words" json)
+                :collect (list (gethash "word" w) (seconds (gethash "start" w))
+                               (seconds (gethash "end" w)))))
+      (error (e)
+        (error 'ir:cvir-error :path at
+               :message (format nil "unreadable word timings ~A: ~A" (path:native-name pathname) e))))))
 
 (defun resolve-sources (video root now)
   "Resolve every media reference in VIDEO to a probed SOURCE, in first-use order, speaking
@@ -125,7 +139,9 @@ not read yet. Returns the sources and, as a second value, a list of (SOURCE . PA
         (narration (ir:video-narration video)))
     (loop :for (src at needs segment) :in (source-references video)
           :for spoken := (and segment (null (ir:segment-audio segment)))
-          :for file := (if spoken (spoken-file video segment at) (native-file src root))
+          :for (file words-file) := (if spoken
+                                            (multiple-value-list (spoken-file video segment at))
+                                            (list (native-file src root) nil))
           :for truename := (probe-file file)
           :do (unless (and truename (pathname-name truename))
                 (error 'ir:cvir-error :path at
@@ -156,6 +172,7 @@ not read yet. Returns the sources and, as a second value, a list of (SOURCE . PA
                                      :kind kind :width w :height h :tracks tracks
                                      ;; Audiate levels its own speech; Camtasia leaves it alone.
                                      :normalize (if segment (ir:narration-normalize narration) t)
+                                     :words (and words-file (read-words words-file at))
                                      :last-mod (stamp (file-write-date truename) :utc t)
                                      :time-added (stamp now :fraction t))))
                         (push (cons key source) by-truename)

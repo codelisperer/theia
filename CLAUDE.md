@@ -74,6 +74,10 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
   column, depth for the row. Round 6 (2026-11-21) confirmed it in Camtasia: a generated
   Group opens and re-saves as written, a line joins its position to `tail-x/y` (relative, +y
   up), and text inside a shape's def is kept but not drawn, so labels stay separate callouts.
+- Word anchors (2026-11-21): `build` reads each spoken segment's Audiate words file onto its
+  source (`source-words`); `tscproj` resolves every overlay start and tree node `at` to frames
+  before planning (`overlay-timings`, kept on the layout), counting a scene's segments back to
+  back from its lead-in as the core's `voices-from` does. Change one, change the other.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
   `(theia/tests::update-golden)`, and the golden diff is reviewed in the same commit.
