@@ -213,3 +213,21 @@ overlays start on track 1."
                  "isOpen" "lockAspectRatio")
                (keys-in-order (gethash "metadata" group))))
     (is (null (nth-value 1 (gethash "sourceBin" p))) "no media, no sourceBin")))
+
+(test written-the-way-camtasia-re-saved-round-7
+  ;; Round 7 (2026-11-21): positions are printed to 15 digits, and the Camtasia Editor writes a
+  ;; line's end as a plain number. 4 columns over 1480 px put the circles 493.33... px apart:
+  ;; the root (in-order third) at 246.66..., its left child at -740.
+  (let* ((tree "{\"kind\":\"tree\",\"nodes\":[{\"id\":1},{\"id\":2,\"parent\":1,\"side\":\"left\"},{\"id\":3,\"parent\":2,\"side\":\"right\"},{\"id\":4,\"parent\":1,\"side\":\"right\"}]}")
+         (edge (lambda (target)
+                 (first (inner-clips
+                         (only-clip (compile-json (format nil "{\"cvir\":\"0.1\",\"title\":\"T\",\"target\":\"~A\",\"canvas\":{},\"scenes\":[~A]}"
+                                                          target (overlays-scene 4 tree))
+                                                  '())
+                                    1))))))
+    (let ((e (funcall edge "camtasia-2025")))
+      (is (= 246.666666666667d0 (first (translation e))))
+      (is (= -986.666666666667d0 (jpath e "def" "tail-x" "defaultValue"))))
+    (let ((e (funcall edge "camtasia-editor")))
+      (is (= -986.666666666667d0 (jpath e "def" "tail-x")))
+      (is (realp (jpath e "def" "tail-y"))))))
