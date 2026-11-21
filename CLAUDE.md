@@ -58,7 +58,9 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
 - Slice 4 (2026-11-18): tracks bottom to top are narration (only if any), shots, overlays,
   music. A video that keeps its sound is a UnifiedMedia (wrapper, VMFile, AMFile: three ids);
   key orders come from Camtasia's own saves (round-1 T2, Bob's FF project). Media probing is
-  ours (`probe.lisp`): WAV in samples, containers in milliseconds, display width from `pasp`.
+  ours (`probe.lisp`): WAV in samples; an MP4/MOV track with an edit list as the list's length
+  at the movie's timescale, otherwise its own duration at its own timescale (checked on 35
+  videos, round 5); display width from `pasp`. Gains are single precision printed to 15 digits.
   Narration goes through `narrate:speak` (Audiate CLI, cached); tests bind
   `narrate:*synthesizer*` to a fake, so nothing at test time needs Audiate. Running the real
   CLI uses Bob's TechSmith quota: Bob allowed it on 2026-11-18; keep it to real builds.

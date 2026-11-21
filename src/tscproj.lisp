@@ -66,8 +66,14 @@ always-empty keys (Bob's Save As of our round-3 project in the Camtasia Editor, 
     (if (and dot (plusp dot)) (subseq file-name 0 dot) file-name)))
 
 (defun decibels->gain (db)
-  "DB as Camtasia's linear gain: 0 dB is 1.0, -6 dB about 0.5."
-  (d (expt 10 (/ db 20))))
+  "DB as Camtasia's linear gain: 0 dB is 1.0, -6 dB about 0.5. Camtasia keeps a gain in single
+precision and prints it to 15 digits (-12 dB is 0.251188635826111, round 5), so it is worked
+out in single precision here too."
+  (expt 10 (/ db 20)))
+
+(defun gain-json (gain)
+  "GAIN as a JSON double printed the way Camtasia prints it, to 15 significant digits."
+  (significant-15 (rational gain)))
 
 ;;; ---------------------------------------------------------------------------------------------
 ;;; Sources
@@ -250,7 +256,7 @@ audio's length in whole frames."
 (defstruct layout
   "What the JSON writer needs: the core's PLAN and the IR items its tags index, each as a vector
 in document order: SHOTS (across all scenes), OVERLAYS, SEGMENTS (the narration's) and MUSIC."
-  plan shots overlays segments music)
+  plan shots overlays segments music (target :camtasia-2025))
 
 (defun resolve-scenes (video sources shots overlays)
   "VIDEO's scenes as core ResolvedScenes. SHOTS and OVERLAYS are vectors of every IR shot and
@@ -382,7 +388,7 @@ beds that overlap (they share one track)."
                            'core:resolvedmusic :function 'core:plan :argument 'music)
                           first-id))
          (layout (make-layout :plan plan :shots shots :overlays overlays :segments segments
-                              :music music)))
+                              :music music :target (ir:video-target video))))
     (check-placed-clips video layout sources fps)
     (dolist (placed (core:plan-overlays plan))
       (check-placed-overlay placed (aref overlays (core:overlay-tag placed)) fps))
@@ -507,18 +513,20 @@ has no METADATA. Key order from Camtasia's re-save of round-1 test T2."
     (format nil "~{~D~^,~}" (loop :for i :below n :collect i))))
 
 (defun audio-clip (id source-id source &key start duration (media-start 0) (ident "") (gain 1d0)
-                                          (normalize t) (volume :omit) (metadata t))
+                                          (normalize t) (volume :omit) (metadata t)
+                                          (target :camtasia-2025))
   "The AMFile JSON for SOURCE's audio stream (sourceBin id SOURCE-ID), with id ID. VOLUME is the
-parameters object of volume points, or :OMIT. Key order from Bob's FF project (music with
-volume points) and round-1 test T2."
+parameters object of volume points, or :OMIT; a 2027 project writes empty parameters instead
+(round 5 re-saved in the Editor). Key order from Bob's FF project (music with volume points) and
+round-1 test T2."
   (j:obj "id" id
          "_type" "AMFile"
          "src" source-id
          "trackNumber" (track-index source :audio)
-         "attributes" (j:obj "ident" ident "gain" (d gain) "mixToMono" nil
+         "attributes" (j:obj "ident" ident "gain" (gain-json gain) "mixToMono" nil
                              "loudnessNormalization" normalize "sourceFileOffset" 0)
          "channelNumber" (channel-list source)
-         "parameters" volume
+         "parameters" (if (eq volume :omit) (when-2027 target (j:obj)) volume)
          "effects" (j:arr)
          "start" start
          "duration" duration
@@ -528,10 +536,10 @@ volume points) and round-1 test T2."
          "metadata" (if metadata (clip-metadata) :omit)
          "animationTracks" (j:obj)))
 
-(defun unified-clip (clip source shot)
+(defun unified-clip (clip source shot target)
   "The UnifiedMedia JSON for CLIP: SOURCE's video with its own sound. The wrapper takes the clip's
 id and its video and audio clips the next two; both repeat the wrapper's times, and only the
-wrapper has metadata (Bob's FF project)."
+wrapper has metadata (Bob's FF project). A 2027 wrapper also has empty effects (round 5)."
   (let ((id (core:clip-id clip)))
     (j:obj "id" id
            "_type" "UnifiedMedia"
@@ -540,7 +548,8 @@ wrapper has metadata (Bob's FF project)."
                                :start (core:clip-start clip) :duration (core:clip-duration clip)
                                :media-start (core:clip-media-start clip)
                                :gain (decibels->gain (ir:shot-gain-db shot))
-                               :metadata nil)
+                               :metadata nil :target target)
+           "effects" (when-2027 target (j:arr))
            "start" (core:clip-start clip)
            "duration" (core:clip-duration clip)
            "mediaStart" (core:clip-media-start clip)
@@ -553,7 +562,8 @@ wrapper has metadata (Bob's FF project)."
   (let ((source (nth (1- (core:clip-source-id clip)) sources)))
     (cond ((eq (source-kind source) :image) (image-clip clip source))
           ((core:clip-linked clip)
-           (unified-clip clip source (aref (layout-shots layout) (core:clip-tag clip))))
+           (unified-clip clip source (aref (layout-shots layout) (core:clip-tag clip))
+                         (layout-target layout)))
           (t (video-clip (core:clip-id clip) clip source)))))
 
 (defun volume-points (duration fade-in fade-out frame)
@@ -599,7 +609,8 @@ linear between them, with guard points a FRAME before the clip and after it."
                                            (* tpf (tm:seconds->frames (ir:music-fade-in item) fps))
                                            (* tpf (tm:seconds->frames (ir:music-fade-out item) fps))
                                            tpf)
-                            :omit))))
+                            :omit)
+                :target (ir:video-target video))))
 
 (defun utf-16-length (string)
   "STRING's length in UTF-16 code units, which is how Camtasia counts text ranges."
@@ -949,10 +960,12 @@ their labels, each piece on its own track from the moment its node appears until
     (:tree (tree-overlay placed overlay canvas target fps))))
 
 (defparameter *transition-parameters*
-  '(("Dissolve" "Offset.x" 0d0 "Offset.y" 0d0))
+  '(("Dissolve" "Offset.x" 0d0 "Offset.y" 0d0)
+    ("FadeThroughBlack" "Color-blue" 0d0 "Color-green" 0d0 "Color-red" 0d0))
   "Per-transition parameters Camtasia 2025 adds to a transition's attributes, before the common
-ones, when it saves the project (round 2: Dissolve gains Offset.x/y; Fade, FadeThroughBlack and
-Glow gain nothing). A name missing here is written with the common attributes only.")
+ones, when it saves the project (round 2: Dissolve gains Offset.x/y, Fade and Glow nothing;
+round 5: FadeThroughBlack gains its colour, black). A name missing here is written with the
+common attributes only.")
 
 (defun transition-json (transition)
   "The JSON for TRANSITION, a core PlacedTransition. Only rightMedia is a fade in, only leftMedia a

@@ -233,8 +233,26 @@ fields take 78 bytes after its 8-byte header; its child boxes follow."
           (if (and (plusp h) (plusp v)) (round (* coded-width h) v) coded-width))
         coded-width)))
 
-(defun trak-info (octets trak pathname)
-  "One MEDIA-TRACK for the trak box TRAK, or NIL for a stream that is neither video nor sound."
+(defun header-timescale (octets header pathname)
+  "The timescale in an mvhd or mdhd box HEADER, whose version 1 has 64-bit times before it."
+  (u-be octets (+ (second header) (if (= 1 (aref octets (second header))) 20 12)) 4 pathname))
+
+(defun edit-list-length (octets trak pathname)
+  "The length of TRAK's edit list (edts/elst), the sum of its segments in the movie's
+timescale, or NIL when it has none."
+  (let ((elst (box-path octets trak '("edts" "elst") pathname)))
+    (when elst
+      (let* ((start (second elst))
+             (v1 (= 1 (aref octets start)))
+             (count (u-be octets (+ start 4) 4 pathname)))
+        (loop :for i :below count
+              :sum (u-be octets (+ start 8 (* i (if v1 20 12))) (if v1 8 4) pathname))))))
+
+(defun trak-info (octets trak movie-timescale pathname)
+  "One MEDIA-TRACK for the trak box TRAK, or NIL for a stream that is neither video nor sound.
+Its length is what Camtasia records (checked on 35 videos in Bob's projects): with an edit
+list, the edit list's length at the MOVIE-TIMESCALE; without one, the track's own duration at
+its own timescale."
   (let* ((mdhd (box-path octets trak '("mdia" "mdhd") pathname))
          (hdlr (box-path octets trak '("mdia" "hdlr") pathname))
          (tkhd (box octets trak "tkhd" pathname))
@@ -244,14 +262,17 @@ fields take 78 bytes after its 8-byte header; its child boxes follow."
            (v1 (= 1 (aref octets (second mdhd))))
            (timescale (u-be octets (+ (second mdhd) (if v1 20 12)) 4 pathname))
            (duration (u-be octets (+ (second mdhd) (if v1 24 16)) (if v1 8 4) pathname))
-           (millis (if (plusp timescale) (floor (* duration 1000) timescale) 0)))
+           (edits (edit-list-length octets trak pathname))
+           (range (if edits edits duration))
+           (edit-rate (if edits movie-timescale timescale)))
+      (when (zerop edit-rate) (probe-fail pathname "a track with a timescale of 0"))
       (cond ((string= handler "vide")
              (let* ((stts (and stbl (box octets stbl "stts" pathname)))
                     (stsd (and stbl (box octets stbl "stsd" pathname)))
                     ;; tkhd ends with width and height as 16.16 fixed point.
                     (width (round (u-be octets (- (third tkhd) 8) 4 pathname) 65536)))
                (make-media-track
-                :kind :video :range millis :edit-rate 1000
+                :kind :video :range range :edit-rate edit-rate
                 :width (if stsd
                            (display-width octets stsd
                                           (u-be octets (+ (second stsd) 8 32) 2 pathname) pathname)
@@ -268,7 +289,7 @@ fields take 78 bytes after its 8-byte header; its child boxes follow."
                ;; revision (2), vendor (4), channels (2), sample size (2), compression id (2),
                ;; packet size (2), sample rate (16.16).
                (make-media-track
-                :kind :audio :range millis :edit-rate 1000
+                :kind :audio :range range :edit-rate edit-rate
                 :sample-rate (if entry (ash (u-be octets (+ entry 32) 4 pathname) -16) timescale)
                 :bit-depth (if entry (u-be octets (+ entry 26) 2 pathname) 16)
                 :channels (if entry (u-be octets (+ entry 24) 2 pathname) 2))))))))
@@ -276,9 +297,12 @@ fields take 78 bytes after its 8-byte header; its child boxes follow."
 (defun container-info (octets pathname)
   (let ((moov (find "moov" (boxes octets 0 (length octets) pathname) :key #'first :test #'string=)))
     (unless moov (probe-fail pathname "not a QuickTime or MP4 file (no moov box)"))
-    (let ((tracks (loop :for child :in (boxes octets (second moov) (third moov) pathname)
+    (let* ((mvhd (or (box octets moov "mvhd" pathname)
+                     (probe-fail pathname "a movie without its mvhd box")))
+           (movie-timescale (header-timescale octets mvhd pathname))
+           (tracks (loop :for child :in (boxes octets (second moov) (third moov) pathname)
                         :when (string= (first child) "trak")
-                          :append (let ((track (trak-info octets child pathname)))
+                          :append (let ((track (trak-info octets child movie-timescale pathname)))
                                     (and track (list track))))))
       (unless tracks (probe-fail pathname "no video or sound track"))
       (make-media-info :tracks tracks))))
