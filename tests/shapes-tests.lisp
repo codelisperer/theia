@@ -203,3 +203,13 @@ overlays start on track 1."
                       'ir:cvir-error "scenes[0].overlays[0].to"))
   (is (parse-error-at (cvir (overlays-scene 2 "{\"kind\":\"line\",\"from\":[0,0],\"to\":[1,1],\"text\":\"x\"}"))
                       'ir:cvir-unsupported "scenes[0].overlays[0].text")))
+
+(test written-the-way-camtasia-re-saved-round-6
+  ;; Round 6 (2026-11-21): Camtasia kept a hand-made group of shapes and lines as written, but
+  ;; gave the group the usual clip metadata and left out the empty sourceBin.
+  (let* ((p (compiled (overlays-scene 4 *small-tree*)))
+         (group (only-clip p 1)))
+    (is (equal '("audiateLinkedSession" "clipSpeedAttribute" "colorAttribute" "effectApplied"
+                 "isOpen" "lockAspectRatio")
+               (keys-in-order (gethash "metadata" group))))
+    (is (null (nth-value 1 (gethash "sourceBin" p))) "no media, no sourceBin")))
