@@ -94,8 +94,9 @@
 
 (test key-order-follows-camtasia
   (let ((text (j:to-json-string (tsc:compile-project (ir:parse-cvir (cvir "{\"duration\":1}")) '()))))
+    ;; No media here, so no sourceBin: Camtasia leaves an empty one out (round 6).
     (is (< (search "\"title\"" text) (search "\"editRate\"" text)
-           (search "\"sourceBin\"" text) (search "\"timeline\"" text) (search "\"metadata\"" text)))))
+           (search "\"timeline\"" text) (search "\"metadata\"" text)))))
 
 (defun keys-in-order (object)
   "OBJECT's keys in the order they appear in the JSON text (SBCL hash tables iterate in insertion

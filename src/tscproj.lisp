@@ -828,7 +828,10 @@ positions inside it are canvas positions."
          "mediaStart" 0d0
          "mediaDuration" (d duration)
          "scalar" 1
-         "metadata" (j:obj "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
+         ;; Round 6 re-save: a group carries the clip metadata of every clip, then its own keys.
+         "metadata" (j:obj "audiateLinkedSession" ""
+                           "clipSpeedAttribute" (j:obj "type" "bool" "value" nil)
+                           "colorAttribute" (j:obj "type" "color" "value" (j:arr 0 0 0 0))
                            "effectApplied" "none"
                            "isOpen" (j:obj "type" "bool" "value" nil)
                            "lockAspectRatio" (j:obj "type" "bool" "value" t))
@@ -1051,9 +1054,12 @@ the outside arrives as arguments."
              "editRate" tm:+edit-rate+
              "authoringClientName" (j:obj "name" "Camtasia" "platform" "Windows"
                                           "version" client-version)
-             "sourceBin" (coerce (loop :for source :in sources :for id :from 1
-                                       :collect (source-entry id source target))
-                                 'simple-vector)
+             ;; Camtasia leaves out an empty sourceBin when it saves (round 6).
+             "sourceBin" (if sources
+                             (coerce (loop :for source :in sources :for id :from 1
+                                           :collect (source-entry id source target))
+                                     'simple-vector)
+                             :omit)
              "timeline" (j:obj "id" timeline-id
                                "sceneTrack" (j:obj "scenes"
                                                    (j:arr (j:obj "csml"
