@@ -652,11 +652,16 @@ doubles that way, so 74/255 is 0.290196078431373, not the shortest round-trip 0.
 range 0 to END, i.e. the whole text."
   (j:obj "name" name "rangeEnd" end "rangeStart" 0 "value" value "valueType" type))
 
+(defun pixels (x)
+  "X pixels as a JSON double printed the way Camtasia prints it, to 15 significant digits
+(round 7: -493.3333333333333 became -493.333333333333)."
+  (significant-15 (rational x)))
+
 (defun callout-json (id definition x y start duration)
   "A Callout clip drawing DEFINITION (its \"def\") centred X, Y pixels from canvas centre (+y
 up), from START for DURATION ticks. The key set and order are those of the title Camtasia 2025
 wrote when it re-saved round-1 test T2; shapes share them."
-  (let ((x (d x)) (y (d y)))
+  (let ((x (pixels x)) (y (pixels y)))
     (j:obj "id" id
            "_type" "Callout"
            "def" definition
@@ -766,10 +771,14 @@ filled with the RGBA FILL and outlined OUTLINE-WIDTH pixels wide in OUTLINE-COLO
          "fill-style" "solid"
          "stroke-style" "solid"))
 
-(defun line-def (dx dy color thickness)
+(defun line-def (dx dy color thickness target)
   "The \"def\" of a line from its callout's position to DX, DY pixels from there (+y up), in the
-RGBA COLOR, THICKNESS pixels wide."
-  (flet ((tail (value) (j:obj "type" "double" "defaultValue" (d value) "interp" "eioe")))
+RGBA COLOR, THICKNESS pixels wide. Camtasia 2025 writes each end coordinate as a parameter
+object, the Camtasia Editor as a plain number (round 7)."
+  (flet ((tail (value)
+           (if (eq target :camtasia-2027)
+               (pixels value)
+               (j:obj "type" "double" "defaultValue" (pixels value) "interp" "eioe"))))
     (j:obj "kind" "remix"
            "shape" "arrow"
            "style" "basic"
@@ -785,9 +794,9 @@ RGBA COLOR, THICKNESS pixels wide."
            "shape-tail" "none"
            "stroke-style" "solid")))
 
-(defun line-callout (id from to color thickness start duration)
+(defun line-callout (id from to color thickness start duration target)
   "A line callout FROM a point TO another, each (X . Y) from canvas centre."
-  (callout-json id (line-def (- (car to) (car from)) (- (cdr to) (cdr from)) color thickness)
+  (callout-json id (line-def (- (car to) (car from)) (- (cdr to) (cdr from)) color thickness target)
                 (car from) (cdr from) start duration))
 
 (defun group-track (index medias target)
@@ -868,11 +877,11 @@ outline."
                                                              x y 0 duration)))
                         canvas (core:overlay-start placed) duration target))))))
 
-(defun line-overlay (placed overlay)
+(defun line-overlay (placed overlay target)
   (let ((spec (ir:overlay-spec overlay)))
     (line-callout (core:overlay-id placed) (ir:line-spec-from spec) (ir:line-spec-to spec)
                   (ir:line-spec-color spec) (ir:line-spec-thickness spec)
-                  (core:overlay-start placed) (core:overlay-duration placed))))
+                  (core:overlay-start placed) (core:overlay-duration placed) target)))
 
 (defun tree-rect (spec canvas)
   "The area a tree fills, (x y width height): its own, or five sixths of the canvas width and two
@@ -932,7 +941,7 @@ their labels, each piece on its own track from the moment its node appears until
                                                    (cons (first centre) (second centre))
                                                    (ir:tree-spec-edge-color spec)
                                                    (ir:tree-spec-edge-thickness spec)
-                                                   start (- duration start)))))
+                                                   start (- duration start) target))))
              (circles (loop :for centre :in centres
                             :for start :in starts
                             :for i :from n
@@ -959,7 +968,7 @@ their labels, each piece on its own track from the moment its node appears until
   (ecase (ir:overlay-kind overlay)
     (:text (text-callout placed overlay canvas))
     (:shape (shape-overlay placed overlay canvas target))
-    (:line (line-overlay placed overlay))
+    (:line (line-overlay placed overlay target))
     (:tree (tree-overlay placed overlay canvas target fps))))
 
 (defparameter *transition-parameters*
