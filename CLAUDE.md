@@ -71,8 +71,9 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
   piece (edges, then circles, then labels), as the templates package shapes. A group takes
   several ids (`ResolvedOverlay`'s last field), its own first, then its pieces bottom track up.
   The tree layout is in the core (`tree-columns`, `tree-positions`): in-order rank for the
-  column, depth for the row. How Camtasia reads `tail-x/y` and whether a generated Group
-  re-saves cleanly are what round 6/7 check; adjust `line-def` and `group-clip` from the diff.
+  column, depth for the row. Round 6 (2026-11-21) confirmed it in Camtasia: a generated
+  Group opens and re-saves as written, a line joins its position to `tail-x/y` (relative, +y
+  up), and text inside a shape's def is kept but not drawn, so labels stay separate callouts.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
   `(theia/tests::update-golden)`, and the golden diff is reviewed in the same commit.
