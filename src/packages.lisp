@@ -87,6 +87,8 @@ that this compiler does not handle yet signals CVIR-UNSUPPORTED (a subtype).")
            #:line-spec #:line-spec-from #:line-spec-to #:line-spec-color #:line-spec-thickness
            #:tree-node #:tree-node-id #:tree-node-label #:tree-node-parent #:tree-node-side
            #:tree-node-at #:tree-node-path
+           #:word-anchor #:word-anchor-p #:word-anchor-word #:word-anchor-segment
+           #:word-anchor-occurrence #:word-anchor-edge #:word-anchor-offset #:word-anchor-path
            #:tree-spec #:tree-spec-nodes #:tree-spec-rect #:tree-spec-node-size
            #:tree-spec-node-fill #:tree-spec-node-outline-color #:tree-spec-node-outline-width
            #:tree-spec-edge-color #:tree-spec-edge-thickness #:tree-spec-every
@@ -132,7 +134,7 @@ voice and text under ~/.theia/cache/tts/ so a rebuild never spends quota twice."
                     (#:j #:theia/json))
   (:documentation "Pure compiler from a validated IR plus probed sources to the Camtasia 2025
 .tscproj v9.0 JSON tree. No IO: file facts arrive in SOURCE structs.")
-  (:export #:source #:make-source #:source-src #:source-file-name #:source-width
+  (:export #:source #:make-source #:source-src #:source-file-name #:source-words #:source-width
            #:source-height #:source-last-mod #:source-time-added #:source-kind #:source-tracks
            #:source-normalize #:segment-src
            #:compile-project #:framing-scale-factor))
@@ -148,6 +150,7 @@ voice and text under ~/.theia/cache/tts/ so a rebuild never spends quota twice."
                     (#:fs #:aion/fs)
                     (#:png #:theia/png)
                     (#:wav #:theia/wav)
+                    (#:jzon #:com.inuoe.jzon)
                     (#:log #:aion/log))
   (:documentation "The effectful shell: read the IR, resolve and probe media, copy it into the
 bundle and write NAME.tscproj/NAME.tscproj.")

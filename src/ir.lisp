@@ -179,15 +179,27 @@ THICKNESS pixels wide."
   (color '(255 255 255 255) :type list)
   (thickness 6 :type real))
 
+(defstruct word-anchor
+  "A moment in the narration: where WORD (one or more words, matched without case or
+punctuation) is said for the OCCURRENCE-th time, at its :START or :END EDGE, plus OFFSET
+seconds. SEGMENT is the narration segment id to look in, or NIL for any segment spoken in the
+scene, in order. PATH is where it sits in the document."
+  (word "" :type string)
+  (segment nil :type (or null string))
+  (occurrence 1 :type (integer 1))
+  (edge :start :type (member :start :end))
+  (offset 0 :type real)
+  (path "" :type string))
+
 (defstruct tree-node
   "One node of a tree overlay. PARENT is the parent's id, or NIL for the root; SIDE is :LEFT or
-:RIGHT of its parent. AT is seconds after the overlay starts when it appears, or NIL to follow
-the overlay's rhythm. PATH is where it sits in the document."
+:RIGHT of its parent. AT is when it appears: seconds after the tree appears, a WORD-ANCHOR, or
+NIL to follow the tree's rhythm. PATH is where it sits in the document."
   (id "" :type string)
   (label "" :type string)
   (parent nil :type (or null string))
   (side nil :type (member nil :left :right))
-  (at nil :type (or null real))
+  (at nil :type (or null real word-anchor))
   (path "" :type string))
 
 (defstruct tree-spec
@@ -219,7 +231,7 @@ it sits in the document, for error messages about it that can only be found afte
   (text "" :type string)
   (style (make-text-style) :type text-style)
   (position :center)
-  (start 0 :type real)
+  (start 0 :type (or real word-anchor))
   (duration :scene-end)
   (fade-in 0 :type real)
   (fade-out 0 :type real)
@@ -632,6 +644,31 @@ followed and the defaults filled in."
         (t (unsupported path "~A; give the seconds or {\"until\": \"scene_end\"}"
                         (describe-json duration)))))
 
+(defun parse-moment (value path)
+  "A time within a scene: seconds (>= 0), or a word anchor {\"at_word\": ...} as a WORD-ANCHOR."
+  (cond ((realp value) (non-negative-number value path))
+        ((and (hash-table-p value) (nth-value 1 (gethash "absolute" value)))
+         (unsupported path "absolute times"))
+        ((hash-table-p value)
+         (check-keys value path :allowed '("at_word" "segment" "occurrence" "edge" "offset")
+                                :supported '("at_word" "segment" "occurrence" "edge" "offset"))
+         (let ((word (field value "at_word" path :type :string :required t))
+               (occurrence (field value "occurrence" path :type :integer :default 1))
+               (edge (field value "edge" path :type :string :default "start")))
+           (when (zerop (length (remove-if-not #'alphanumericp word)))
+             (fail (path-key path "at_word") "expected a word, got ~S" word))
+           (unless (plusp occurrence) (fail (path-key path "occurrence") "expected 1 or more"))
+           (make-word-anchor
+            :word word
+            :segment (field value "segment" path :type :string)
+            :occurrence occurrence
+            :edge (cond ((string= edge "start") :start)
+                        ((string= edge "end") :end)
+                        (t (fail (path-key path "edge") "expected start or end, got ~S" edge)))
+            :offset (field value "offset" path :type :number :default 0)
+            :path path)))
+        (t (fail path "expected seconds or {\"at_word\": ...}, got ~A" (describe-json value)))))
+
 (defun style-named (name styles path)
   "The resolved style called NAME, or a CVIR-ERROR at PATH."
   (or (cdr (assoc name styles :test #'string=))
@@ -726,7 +763,8 @@ that parent must not already have a child on the same side."
                      ((string= side-name "left") :left)
                      ((string= side-name "right") :right)
                      (t (fail (path-key path "side") "expected left or right, got ~S" side-name))))
-         (at (field object "at" path :type :number)))
+         (at (multiple-value-bind (value present) (gethash "at" object)
+               (and present (parse-moment value (path-key path "at"))))))
     (when (find id earlier :key #'tree-node-id :test #'string=)
       (fail (path-key path "id") "a second node with id ~S" id))
     (cond ((null parent)
@@ -741,7 +779,6 @@ that parent must not already have a child on the same side."
                                         (eq (tree-node-side node) side)))
                     earlier)
            (fail (path-key path "side") "node ~S already has a ~(~A~) child" parent side)))
-    (when at (non-negative-number at (path-key path "at")))
     (make-tree-node :id id
                     :label (let ((label (field object "label" path :type :string :default id)))
                              (when (string= label "") (fail (path-key path "label") "must not be empty"))
@@ -794,9 +831,7 @@ that parent must not already have a child on the same side."
     (check-keys object path :allowed *overlay-keys* :supported supported))
   (let* ((kind (intern (string-upcase (gethash "kind" object)) :keyword))
          (style-name (field object "style" path :type :string))
-         (start (field object "start" path :default 0)))
-    (when (hash-table-p start) (unsupported (path-key path "start") "word anchors and absolute times"))
-    (non-negative-number start (path-key path "start"))
+         (start (parse-moment (gethash "start" object 0) (path-key path "start"))))
     (make-overlay
      :kind kind
      :spec (ecase kind

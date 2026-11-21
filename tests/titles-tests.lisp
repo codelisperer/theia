@@ -53,7 +53,7 @@
                       'ir:cvir-error "scenes[0].overlays[0].position"))
   (is (parse-error-at (cvir "{\"duration\":2,\"overlays\":[{\"kind\":\"text\",\"text\":\"Hi\",\"behavior\":\"sliding\"}]}")
                       'ir:cvir-unsupported "scenes[0].overlays[0].behavior"))
-  (is (parse-error-at (cvir "{\"duration\":2,\"overlays\":[{\"kind\":\"text\",\"text\":\"Hi\",\"start\":{\"at_word\":\"x\"}}]}")
+  (is (parse-error-at (cvir "{\"duration\":2,\"overlays\":[{\"kind\":\"text\",\"text\":\"Hi\",\"start\":{\"absolute\":3}}]}")
                       'ir:cvir-unsupported "scenes[0].overlays[0].start")))
 
 (test transition-names-are-checked

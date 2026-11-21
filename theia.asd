@@ -48,6 +48,7 @@
                              (:file "shapes-tests")
                              (:file "build-tests")
                              (:file "av-tests")
+                             (:file "anchors-tests")
                              (:file "golden-tests"))))
   :perform (test-op (o c)
              (uiop:symbol-call :fiveam :run!

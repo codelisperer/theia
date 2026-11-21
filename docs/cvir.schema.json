@@ -282,7 +282,7 @@
         "label": { "type": "string", "description": "Text in the circle; default: the id" },
         "parent": { "type": ["string", "integer", "null"], "description": "The parent's id; null or missing for the root" },
         "side": { "enum": ["left", "right"] },
-        "at": { "type": "number", "minimum": 0, "description": "Seconds after the tree starts when this node appears" },
+        "at": { "$ref": "#/$defs/time", "description": "When this node appears: seconds after the tree appears, or a word anchor" },
         "note": { "type": "string" }
       }
     },

@@ -34,7 +34,8 @@
 SRC is the IR src string(s) that resolve to this file (spoken narration uses narration:<id>);
 FILE-NAME is its bare name inside the bundle. KIND is :IMAGE, :VIDEO or :AUDIO; TRACKS holds a
 video's or audio file's streams (PROBE:MEDIA-TRACK). NORMALIZE is the source's
-loudnessNormalization: false for narration Audiate has already levelled."
+loudnessNormalization: false for narration Audiate has already levelled. WORDS, for speech
+Audiate spoke from text, lists its words as (text start end), times in seconds."
   (src '() :type list)
   (file-name "" :type string)
   (kind :image :type (member :image :video :audio))
@@ -42,6 +43,7 @@ loudnessNormalization: false for narration Audiate has already levelled."
   (height 0 :type (integer 0))
   (tracks '() :type list)
   (normalize t :type boolean)
+  (words '() :type list)
   (last-mod "" :type string)
   (time-added "" :type string))
 
@@ -209,27 +211,122 @@ n - 1 edges, n circles and n labels (3n ids)."
     (:shape (if (string= (ir:overlay-text overlay) "") 1 3))
     (:tree (* 3 (length (ir:tree-spec-nodes (ir:overlay-spec overlay)))))))
 
-(defun resolve-overlay (overlay tag fps)
+(defun resolve-overlay (overlay tag start fps)
   "OVERLAY as a core ResolvedOverlay carrying TAG, so the plan's placement can be matched back to
-it. An overlay that lasts to the scene end has frames 0 and until-end true."
+it, starting START frames into its scene. An overlay that lasts to the scene end has frames 0
+and until-end true."
   (let ((duration (ir:overlay-duration overlay)))
     (core:make-overlay tag
-                       (tm:seconds->frames (ir:overlay-start overlay) fps)
+                       start
                        (if (eq duration :scene-end) 0 (tm:seconds->frames duration fps))
                        (eq duration :scene-end)
                        (tm:seconds->frames (ir:overlay-fade-in overlay) fps)
                        (tm:seconds->frames (ir:overlay-fade-out overlay) fps)
                        (overlay-ids overlay))))
 
-(defun tree-node-frames (spec fps)
-  "The frame, counted from its tree's start, at which each node of SPEC appears: its own \"at\",
-or its place in the list times the tree's EVERY seconds."
-  (loop :for node :in (ir:tree-spec-nodes spec)
-        :for i :from 0
-        :collect (tm:seconds->frames (or (ir:tree-node-at node) (* i (ir:tree-spec-every spec))) fps)))
-
 (defun segment-named (video id)
   (find id (ir:narration-segments (ir:video-narration video)) :key #'ir:segment-id :test #'string=))
+
+;;; Word anchors. A scene speaks its segments back to back after its lead-in (the core's
+;;; voices-from), so a word's frame in its scene is the lead-in, plus the segments before its
+;;; own, plus the word's time in its segment from Audiate's word timings.
+
+(defun segment-source (video segment sources)
+  (nth (source-index (segment-src video segment) sources) sources))
+
+(defun word-tokens (text)
+  "TEXT as lower-case words with everything but letters and digits removed."
+  (remove "" (mapcar (lambda (w) (string-downcase (remove-if-not #'alphanumericp w)))
+                     (uiop:split-string text :separator '(#\Space #\Tab #\Newline #\Return)))
+          :test #'string=))
+
+(defun find-words (words tokens n)
+  "The (start end) seconds of the Nth (from 1) run of TOKENS in WORDS, a source's (text start
+end) list; or NIL, with how many runs there are as a second value."
+  (let ((found 0))
+    (loop :for tail :on words
+          :when (and (>= (length tail) (length tokens))
+                     (every (lambda (token word) (equal token (first (word-tokens (first word)))))
+                            tokens tail))
+            :do (incf found)
+                (when (= found n)
+                  (return-from find-words
+                    (list (second (first tail)) (third (nth (1- (length tokens)) tail))))))
+    (values nil found)))
+
+(defun anchor-frames (anchor scene video sources fps)
+  "The frame, counted from SCENE's start, of the word ANCHOR names in SCENE's narration."
+  (let* ((path (ir:word-anchor-path anchor))
+         (ids (ir:scene-narration scene))
+         (wanted (ir:word-anchor-segment anchor))
+         (tokens (word-tokens (ir:word-anchor-word anchor)))
+         (left (ir:word-anchor-occurrence anchor))
+         (at (tm:seconds->frames (ir:scene-lead-in scene) fps)))
+    (when (null ids) (ir:fail path "a word anchor needs narration spoken in its scene"))
+    (when (and wanted (not (member wanted ids :test #'string=)))
+      (ir:fail (ir:path-key path "segment")
+               "segment ~S is not spoken in this scene, which speaks ~{~A~^, ~}" wanted ids))
+    (dolist (id ids)
+      (let* ((segment (segment-named video id))
+             (source (segment-source video segment sources)))
+        (when (or (null wanted) (string= wanted id))
+          (when (null (source-words source))
+            (ir:fail path "segment ~A is a recording; only narration spoken from text has word timings"
+                     id))
+          (multiple-value-bind (times count) (find-words (source-words source) tokens left)
+            (if times
+                (let ((frames (+ at (tm:seconds->frames
+                                     (+ (if (eq (ir:word-anchor-edge anchor) :end)
+                                            (second times)
+                                            (first times))
+                                        (ir:word-anchor-offset anchor))
+                                     fps))))
+                  (when (minusp frames)
+                    (ir:fail (ir:path-key path "offset") "the offset moves it before the scene starts"))
+                  (return-from anchor-frames frames))
+                (decf left count))))
+        (incf at (media-frames (source-seconds source :audio) fps))))
+    (let ((said (- (ir:word-anchor-occurrence anchor) left)))
+      (ir:fail (ir:path-key path "at_word") "~S is said ~A in ~A"
+               (ir:word-anchor-word anchor)
+               (if (zerop said) "nowhere" (format nil "only ~D time~:P" said))
+               (if wanted (format nil "segment ~A" wanted) "this scene's narration")))))
+
+(defun moment-frames (moment scene video sources fps)
+  "MOMENT, seconds or a word anchor, as frames from SCENE's start."
+  (if (ir:word-anchor-p moment)
+      (anchor-frames moment scene video sources fps)
+      (tm:seconds->frames moment fps)))
+
+(defun overlay-timing (overlay scene video sources fps)
+  "When OVERLAY starts, in frames from SCENE's start, and for a tree, as a second value, the
+frame (from the tree's start) at which each node appears: its own \"at\" (seconds after the
+tree appears, or a word in the narration), or its place in the list times the tree's EVERY."
+  (let ((start (moment-frames (ir:overlay-start overlay) scene video sources fps)))
+    (values start
+            (when (eq (ir:overlay-kind overlay) :tree)
+              (let ((spec (ir:overlay-spec overlay)))
+                (loop :for node :in (ir:tree-spec-nodes spec)
+                      :for i :from 0
+                      :for at := (ir:tree-node-at node)
+                      :collect (cond ((null at)
+                                      (tm:seconds->frames (* i (ir:tree-spec-every spec)) fps))
+                                     ((realp at) (tm:seconds->frames at fps))
+                                     (t (let ((frames (- (anchor-frames at scene video sources fps)
+                                                         start)))
+                                          (when (minusp frames)
+                                            (ir:fail (ir:word-anchor-path at)
+                                                     "the word is said ~,2F s before the tree appears"
+                                                     (/ (- frames) fps)))
+                                          frames)))))))))
+
+(defun overlay-timings (video sources fps)
+  "A table from each overlay of VIDEO to (start-frame . node-frames), see OVERLAY-TIMING."
+  (let ((table (make-hash-table :test 'eq)))
+    (dolist (scene (ir:video-scenes video) table)
+      (dolist (overlay (ir:scene-overlays scene))
+        (multiple-value-bind (start nodes) (overlay-timing overlay scene video sources fps)
+          (setf (gethash overlay table) (cons start nodes)))))))
 
 (defun resolve-voice (video segment sources fps)
   "SEGMENT as a core ResolvedVoice: its tag (its index among the narration's segments) and its
@@ -256,11 +353,16 @@ audio's length in whole frames."
 (defstruct layout
   "What the JSON writer needs: the core's PLAN and the IR items its tags index, each as a vector
 in document order: SHOTS (across all scenes), OVERLAYS, SEGMENTS (the narration's) and MUSIC."
-  plan shots overlays segments music (target :camtasia-2025))
+  plan shots overlays segments music (target :camtasia-2025) (timings (make-hash-table)))
 
-(defun resolve-scenes (video sources shots overlays)
+(defun node-frames (layout overlay)
+  "The frame, from its tree's start, at which each node of the tree OVERLAY appears."
+  (cdr (gethash overlay (layout-timings layout))))
+
+(defun resolve-scenes (video sources shots overlays timings)
   "VIDEO's scenes as core ResolvedScenes. SHOTS and OVERLAYS are vectors of every IR shot and
-overlay in document order; an item's index in its vector is the tag the core hands back."
+overlay in document order; an item's index in its vector is the tag the core hands back.
+TIMINGS is the table of OVERLAY-TIMINGS."
   (let ((fps (ir:canvas-fps (ir:video-canvas video))))
     (loop :for scene :in (ir:video-scenes video)
           :collect (core:make-scene
@@ -273,7 +375,8 @@ overlay in document order; an item's index in its vector is the tag the core han
                     (core-transition (ir:scene-transition scene) fps)
                     (boundary:check-elements
                      (loop :for overlay :in (ir:scene-overlays scene)
-                           :collect (resolve-overlay overlay (position overlay overlays) fps))
+                           :collect (resolve-overlay overlay (position overlay overlays)
+                                                     (car (gethash overlay timings)) fps))
                      'core:resolvedoverlay :function 'core:make-scene :argument 'overlays)
                     (boundary:check-elements
                      (loop :for id :in (ir:scene-narration scene)
@@ -326,7 +429,7 @@ document each item came from."
                                  "the transition is longer than shot ~D or shot ~D next to it"
                                  j (1+ j))))))))))
 
-(defun check-placed-overlay (placed overlay fps)
+(defun check-placed-overlay (placed overlay nodes fps)
   "Signal a CVIR-ERROR when OVERLAY, as the core PLACED it, has no time on screen or fades for
 longer than it lasts."
   (let ((frames (floor (core:overlay-duration placed) (tm:ticks-per-frame fps)))
@@ -339,7 +442,7 @@ longer than it lasts."
       (ir:fail path "its fades in and out are longer than the overlay"))
     (when (eq (ir:overlay-kind overlay) :tree)
       (loop :for node :in (ir:tree-spec-nodes (ir:overlay-spec overlay))
-            :for at :in (tree-node-frames (ir:overlay-spec overlay) fps)
+            :for at :in nodes
             :when (>= at frames)
               :do (ir:fail (ir:tree-node-path node)
                            "the node appears ~,2F s into the tree, but the tree is on screen for only ~,2F s"
@@ -378,8 +481,9 @@ beds that overlap (they share one track)."
                                 (ir:narration-segments (ir:video-narration video)))
                            'simple-vector))
          (music (coerce (ir:video-music video) 'simple-vector))
+         (timings (overlay-timings video sources fps))
          (plan (core:plan (core:make-canvas (ir:canvas-width canvas) (ir:canvas-height canvas) fps)
-                          (boundary:check-elements (resolve-scenes video sources shots overlays)
+                          (boundary:check-elements (resolve-scenes video sources shots overlays timings)
                                                    'core:resolvedscene
                                                    :function 'core:plan :argument 'scenes)
                           (boundary:check-elements
@@ -388,10 +492,11 @@ beds that overlap (they share one track)."
                            'core:resolvedmusic :function 'core:plan :argument 'music)
                           first-id))
          (layout (make-layout :plan plan :shots shots :overlays overlays :segments segments
-                              :music music :target (ir:video-target video))))
+                              :music music :target (ir:video-target video) :timings timings)))
     (check-placed-clips video layout sources fps)
     (dolist (placed (core:plan-overlays plan))
-      (check-placed-overlay placed (aref overlays (core:overlay-tag placed)) fps))
+      (let ((overlay (aref overlays (core:overlay-tag placed))))
+        (check-placed-overlay placed overlay (node-frames layout overlay) fps)))
     (check-placed-music layout fps)
     layout))
 
@@ -917,7 +1022,7 @@ circles stay inside it."
                 (loop :for (x y) :on centres :by #'cddr
                       :collect (list (+ x cx) (+ y cy))))))))
 
-(defun tree-overlay (placed overlay canvas target fps)
+(defun tree-overlay (placed overlay canvas target fps node-frames)
   "The Group clip for a tree OVERLAY: its edges on the bottom tracks, then the circles, then
 their labels, each piece on its own track from the moment its node appears until the tree ends."
   (let* ((spec (ir:overlay-spec overlay))
@@ -925,7 +1030,7 @@ their labels, each piece on its own track from the moment its node appears until
          (id (core:overlay-id placed))
          (duration (core:overlay-duration placed))
          (tpf (tm:ticks-per-frame fps))
-         (starts (mapcar (lambda (frames) (* frames tpf)) (tree-node-frames spec fps)))
+         (starts (mapcar (lambda (frames) (* frames tpf)) node-frames))
          (n (length nodes)))
     (multiple-value-bind (size centres) (tree-layout spec canvas)
       (let* ((style (label-style (ir:tree-spec-label-style spec) size))
@@ -963,13 +1068,13 @@ their labels, each piece on its own track from the moment its node appears until
         (group-clip id "Tree" (mapcar #'list (append edges circles numbers))
                     canvas (core:overlay-start placed) duration target)))))
 
-(defun overlay-clip (placed overlay canvas target fps)
+(defun overlay-clip (placed overlay canvas target fps node-frames)
   "The clip JSON for OVERLAY, placed by the core as PLACED."
   (ecase (ir:overlay-kind overlay)
     (:text (text-callout placed overlay canvas))
     (:shape (shape-overlay placed overlay canvas target))
     (:line (line-overlay placed overlay target))
-    (:tree (tree-overlay placed overlay canvas target fps))))
+    (:tree (tree-overlay placed overlay canvas target fps node-frames))))
 
 (defparameter *transition-parameters*
   '(("Dissolve" "Offset.x" 0d0 "Offset.y" 0d0)
@@ -1020,11 +1125,11 @@ audio; a track holds one kind) in time order, and its transitions."
                                   :collect (shot-clip clip layout sources))
                           (loop :for placed :in (core:plan-overlays plan)
                                 :when (= track (core:overlay-track placed))
-                                  :collect (overlay-clip placed
-                                                         (aref (layout-overlays layout)
-                                                               (core:overlay-tag placed))
-                                                         canvas (ir:video-target video)
-                                                         (ir:canvas-fps canvas)))
+                                  :collect (let ((overlay (aref (layout-overlays layout)
+                                                                (core:overlay-tag placed))))
+                                             (overlay-clip placed overlay canvas (ir:video-target video)
+                                                           (ir:canvas-fps canvas)
+                                                           (node-frames layout overlay))))
                           (loop :for placed :in (core:plan-audio plan)
                                 :when (= track (core:audio-track placed))
                                   :collect (placed-audio-clip placed video layout sources))))

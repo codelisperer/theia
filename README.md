@@ -58,9 +58,15 @@ Supported:
   and a node keeps its place as the tree grows, and reveals one node and its edge every `every`
   seconds (default 1; a node's own `at` overrides it). `node {size, color, outline}`,
   `edge {color, thickness}` and a label `style` set the look. A tree is one Group clip on the
-  timeline, with a track per edge, circle and label inside it.
+  timeline, with a track per edge, circle and label inside it;
+- **word anchors**: an overlay's `start` or a tree node's `at` can be a spoken word,
+  `{"at_word": "thirty"}`, instead of seconds. Theia finds the word in Audiate's word timings
+  for the scene's narration (without case or punctuation; several words match as a phrase), so
+  the overlay or node appears exactly when it is said. `segment` names the segment to look in,
+  `occurrence` picks a later repeat, `edge` `"end"` uses the end of the word, and `offset` adds
+  seconds. Recordings have no word timings, so anchors need narration spoken from text.
 
-Any other cvir 0.1 feature (captions, word anchors, music ducking and looping, MP3, image
+Any other cvir 0.1 feature (captions, word anchors on music, music ducking and looping, MP3, image
 overlays, arrows, rounded rectangles, text runs with their own styles, behaviors, motion, speed) is **refused** with a
 `not supported yet` error naming the JSON path. Nothing is silently dropped.
 
