@@ -66,9 +66,15 @@ for the probe, which reads headers only."
 
 (defun mp4-trak (handler timescale duration &key (width 0) (height 0) (coded-width width)
                                                  (aspect nil) (fps-delta 1) (channels 2)
-                                                 (rate 48000))
+                                                 (rate 48000) edits)
+  "A trak box. EDITS, when given, is a list of edit-list segment lengths in the movie's
+timescale."
   (mp4-box "trak"
            (mp4-box "tkhd" (zeros 76) (be (* width 65536) 4) (be (* height 65536) 4))
+           (if edits
+               (mp4-box "edts" (mp4-box "elst" (zeros 4) (be (length edits) 4)
+                                        (loop :for e :in edits :append (append (be e 4) (zeros 4) (be 65536 4)))))
+               '())
            (mp4-box "mdia"
                     (mp4-box "mdhd" (zeros 12) (be timescale 4) (be duration 4) (zeros 4))
                     (mp4-box "hdlr" (zeros 8) (map 'list #'char-code handler) (zeros 13))
@@ -88,17 +94,19 @@ for the probe, which reads headers only."
                                       (mp4-box "stts" (zeros 4) (be 1 4) (be 1 4) (be fps-delta 4)))))))
 
 (defun write-test-mp4 (dir name &key (seconds 4) (width 640) (height 360) (fps 25) (sound t)
-                                     aspect (coded-width width))
+                                     aspect (coded-width width) edits)
   "An MP4 skeleton: the boxes the probe reads, no media data. SECONDS long at FPS; with SOUND
-it has a stereo 48 kHz audio track too. ASPECT is a (h . v) pixel aspect ratio."
+it has a stereo 48 kHz audio track too. ASPECT is a (h . v) pixel aspect ratio. With EDITS, the
+movie's timescale is 1000 and each track has an edit list EDITS (a list of segment lengths in
+milliseconds)."
   (let ((path (merge-pathnames name dir))
         (octets (append (mp4-box "ftyp" (map 'list #'char-code "isom") (zeros 4))
                         (mp4-box "moov"
-                                 (mp4-box "mvhd" (zeros 100))
+                                 (mp4-box "mvhd" (zeros 12) (be 1000 4) (be (* seconds 1000) 4) (zeros 80))
                                  (mp4-trak "vide" (* fps 1000) (* seconds fps 1000)
                                            :width width :height height :coded-width coded-width
-                                           :aspect aspect :fps-delta 1000)
-                                 (if sound (mp4-trak "soun" 48000 (* seconds 48000)) '())))))
+                                           :aspect aspect :fps-delta 1000 :edits edits)
+                                 (if sound (mp4-trak "soun" 48000 (* seconds 48000) :edits edits) '())))))
     (with-open-file (out path :direction :output :if-exists :supersede
                               :element-type '(unsigned-byte 8))
       (write-sequence (coerce octets '(vector (unsigned-byte 8))) out))

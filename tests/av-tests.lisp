@@ -22,12 +22,23 @@
     (let* ((info (probe:media-info (write-test-mp4 dir "v.mp4" :seconds 4 :width 640 :height 360 :fps 25)))
            (tracks (probe:media-info-tracks info)))
       (is (equal '(:video :audio) (mapcar #'probe:media-track-kind tracks)))
-      (is (equal '(4000 4000) (mapcar #'probe:media-track-range tracks)) "milliseconds")
+      (is (equal '(100000 192000) (mapcar #'probe:media-track-range tracks))
+          "no edit list: each track's own duration ...")
+      (is (equal '(25000 48000) (mapcar #'probe:media-track-edit-rate tracks)) "... at its own timescale")
       (is (= 25 (probe:media-track-sample-rate (first tracks))) "frames per second")
       (is (= 48000 (probe:media-track-sample-rate (second tracks))))
       (is (= 2 (probe:media-track-channels (second tracks))))
       (is (equal '(640 360) (multiple-value-list (probe:media-size info))))
       (is (= 4 (probe:media-seconds info :video))))))
+
+(test mp4-edit-lists-set-the-length
+  ;; What Camtasia records, checked on 35 videos in Bob's projects (round 5, 2026-11-21): a
+  ;; track with an edit list is as long as the list, counted in the movie's timescale.
+  (with-temp-dir (dir)
+    (let ((tracks (probe:media-info-tracks
+                   (probe:media-info (write-test-mp4 dir "e.mp4" :seconds 4 :edits '(3000 960))))))
+      (is (equal '(3960 3960) (mapcar #'probe:media-track-range tracks)))
+      (is (equal '(1000 1000) (mapcar #'probe:media-track-edit-rate tracks))))))
 
 (test video-width-follows-the-pixel-aspect-ratio
   ;; Round 1: Camtasia showed a .mov coded 852 wide as 853 (its pasp stretches it slightly).
@@ -120,8 +131,8 @@
       (is (= 2 (jpath clip "video" "parameters" "scale0")) "960x540 filling 1920x1080")
       (is (equalp #(0 0 960 540) (gethash "rect" source)))
       (is (equal '(0 2) (map 'list (lambda (tr) (gethash "type" tr)) (gethash "sourceTracks" source))))
-      (is (equalp #(0 4000) (jpath source "sourceTracks" 0 "range")))
-      (is (= 1000 (jpath source "sourceTracks" 0 "editRate")))
+      (is (equalp #(0 100000) (jpath source "sourceTracks" 0 "range")))
+      (is (= 25000 (jpath source "sourceTracks" 0 "editRate")))
       (is (= 25 (jpath source "sourceTracks" 0 "sampleRate"))))))
 
 (test a-muted-video-is-a-vmfile
@@ -232,3 +243,40 @@
                         "sourceBin" 0 "sourceTracks" 1)))
       (is (= 0 (gethash "tag" track)))
       (is (hash-table-p (gethash "parameters" track))))))
+
+(test written-the-way-camtasia-re-saved-round-5
+  ;; Round 5 (2026-11-21): what Camtasia changed when Bob re-saved it, now written by us.
+  (with-temp-dir (dir)
+    (write-test-mp4 dir "v.mp4" :seconds 4 :width 960 :height 540 :fps 25)
+    (write-test-png dir "a.png" 8 8)
+    (write-test-wav dir "take1.wav" 2)
+    (flet ((build (target)
+             (build-json dir (doc "{\"transition\":\"fade\",\"narration\":\"N1\",\"shots\":[{\"asset\":\"v.mp4\",\"duration\":2,\"audio\":\"keep\",\"gain_db\":-12},{\"asset\":\"a.png\",\"duration\":2}]}"
+                                  :narration "{\"voice\":{\"engine\":\"file\"},\"segments\":[{\"id\":\"N1\",\"audio\":\"take1.wav\"}]}")
+                         :target target)))
+      (let* ((p (build :camtasia-2025))
+             (unified (jpath (tracks p) 1 "medias" 0))
+             (fade (jpath (tracks p) 1 "transitions" 0)))
+        (is (= 0.251188635826111d0 (jpath unified "audio" "attributes" "gain"))
+            "-12 dB in single precision, printed to 15 digits")
+        (is (string= "FadeThroughBlack" (gethash "name" fade)))
+        (is (equal '("Color-blue" "Color-green" "Color-red" "bypass" "reverse" "trivial"
+                     "useAudioPreRoll" "useVisualPreRoll")
+                   (keys-in-order (gethash "attributes" fade))))
+        (is (null (nth-value 1 (gethash "parameters" (jpath (tracks p) 0 "medias" 0))))
+            "2025 narration has no parameters")
+        (is (null (nth-value 1 (gethash "effects" unified)))))
+      (let* ((p (build :camtasia-2027))
+             (narration (jpath (tracks p) 0 "medias" 0))
+             (unified (jpath (tracks p) 1 "medias" 0)))
+        (is (equal '("id" "_type" "src" "trackNumber" "attributes" "channelNumber" "parameters"
+                     "effects" "start" "duration" "mediaStart" "mediaDuration" "scalar" "metadata"
+                     "animationTracks")
+                   (keys-in-order narration)))
+        (is (equal '("id" "_type" "video" "audio" "effects" "start" "duration" "mediaStart"
+                     "mediaDuration" "scalar" "metadata")
+                   (keys-in-order unified)))
+        (is (equal '("id" "_type" "src" "trackNumber" "attributes" "channelNumber" "parameters"
+                     "effects" "start" "duration" "mediaStart" "mediaDuration" "scalar"
+                     "animationTracks")
+                   (keys-in-order (gethash "audio" unified))))))))
