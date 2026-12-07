@@ -78,6 +78,10 @@ the effectful shell) → `tscproj` (pure compiler) → `json` (ordered output).
   source (`source-words`); `tscproj` resolves every overlay start and tree node `at` to frames
   before planning (`overlay-timings`, kept on the layout), counting a scene's segments back to
   back from its lead-in as the core's `voices-from` does. Change one, change the other.
+- Camtasia for Mac (2026.2.5) also saves format 10.0, but with a `.cmproj` bundle, `./media/` paths
+  and different metadata and still-image source tracks: `docs/camtasia-mac.md`, from a separate
+  project's generated projects, not yet checked against theia's output. Making the media a video
+  uses (HTML graphics, ffmpeg previews, recordings, delivery) is in the `video-production` skill.
 - `tests/golden/demo.tscproj` pins the whole demo project, key order included, with the
   build-time timestamps blanked. An intended output change updates it with
   `(theia/tests::update-golden)`, and the golden diff is reviewed in the same commit.
